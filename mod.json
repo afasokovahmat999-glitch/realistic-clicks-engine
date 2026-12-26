@@ -1,0 +1,255 @@
+{
+	"geode": "5.11.2",
+	"gd": {
+		"android": "2.2081",
+		"win": "2.2081"
+	},
+	"id": "realistic.clicks-engine",
+	"name": "Realistic Clicks Engine",
+	"version": "v1.0.0",
+	"developer": "Realistic Clicks",
+	"description": "Zero-truncation click audio executor with natural humanization, Shuffle Bag anti-repeat, external-mic DSP, and Auto-Tune Pack analysis.",
+	"tags": [
+		"utility",
+		"gameplay",
+		"customization"
+	],
+	"dependencies": {
+		"geode.node-ids": {
+			"version": ">=v1.23.3",
+			"required": false
+		}
+	},
+	"settings": {
+		"ui-section": {
+			"type": "title",
+			"name": "Interface"
+		},
+		"open-studio": {
+			"type": "button",
+			"name": "Engine Control Panel",
+			"description": "Open the matte-graphite settings popup with Reload Pack, Auto-Tune Pack, and Test Click controls.",
+			"buttons": {
+				"open": "Open"
+			}
+		},
+		"enabled": {
+			"type": "bool",
+			"name": "Enable Custom Clicks",
+			"description": "Play preloaded click and release samples on real PlayLayer inputs.",
+			"default": true
+		},
+		"releases-enabled": {
+			"type": "bool",
+			"name": "Enable Release Sounds",
+			"description": "Play samples from the releases/ folder when a button is released.",
+			"default": true
+		},
+		"volume-section": {
+			"type": "title",
+			"name": "Volume & Effort"
+		},
+		"base-volume": {
+			"type": "float",
+			"name": "Base Volume",
+			"description": "Master linear gain multiplier (0.0 to 2.0). Values above 1.0 boost quiet packs safely through the limiter.",
+			"default": 1.0,
+			"min": 0.0,
+			"max": 2.0,
+			"control": {
+				"slider": true,
+				"slider-step": 0.02,
+				"input": true,
+				"arrows": false
+			}
+		},
+		"release-volume-ratio": {
+			"type": "float",
+			"name": "Release Balance",
+			"description": "Relative gain of release samples compared to press clicks.",
+			"default": 0.78,
+			"min": 0.2,
+			"max": 1.2,
+			"control": {
+				"slider": true,
+				"slider-step": 0.02,
+				"input": true,
+				"arrows": false
+			}
+		},
+		"volume-variance": {
+			"type": "float",
+			"name": "Volume Variance (%)",
+			"description": "Asymmetric hit-effort variance biased toward firm hits (75% strong, 25% softer).",
+			"default": 16.0,
+			"min": 0.0,
+			"max": 40.0,
+			"control": {
+				"slider": true,
+				"slider-step": 0.5,
+				"input": true,
+				"arrows": false
+			}
+		},
+		"dynamics-section": {
+			"type": "title",
+			"name": "Humanization & Speed Dynamics"
+		},
+		"spam-dynamics": {
+			"type": "bool",
+			"name": "Spam Velocity & Accent",
+			"description": "Lightly soften and brighten rapid spam (dt < 85 ms) and add a subtle accent after pauses (dt > 280 ms).",
+			"default": true
+		},
+		"spam-volume-drop": {
+			"type": "float",
+			"name": "Spam Volume Drop (%)",
+			"description": "Maximum level reduction applied during fast spam (dt < 85 ms).",
+			"default": 10.0,
+			"min": 0.0,
+			"max": 20.0,
+			"control": {
+				"slider": true,
+				"slider-step": 0.5,
+				"input": true,
+				"arrows": false
+			}
+		},
+		"spam-pitch-shift": {
+			"type": "float",
+			"name": "Spam Pitch Lift (%)",
+			"description": "Upward pitch drift applied during fast spam (dt < 85 ms).",
+			"default": 2.0,
+			"min": 0.0,
+			"max": 5.0,
+			"control": {
+				"slider": true,
+				"slider-step": 0.1,
+				"input": true,
+				"arrows": false
+			}
+		},
+		"accent-boost": {
+			"type": "float",
+			"name": "Single-Hit Accent (%)",
+			"description": "Subtle volume emphasis on isolated clicks after a pause (dt > 280 ms).",
+			"default": 6.0,
+			"min": 0.0,
+			"max": 15.0,
+			"control": {
+				"slider": true,
+				"slider-step": 0.5,
+				"input": true,
+				"arrows": false
+			}
+		},
+		"pitch-variance": {
+			"type": "float",
+			"name": "Pitch Variance (+/- %)",
+			"description": "Symmetric pitch randomization range per click and release.",
+			"default": 5.0,
+			"min": 0.0,
+			"max": 12.0,
+			"control": {
+				"slider": true,
+				"slider-step": 0.25,
+				"input": true,
+				"arrows": false
+			}
+		},
+		"micro-timing-ms": {
+			"type": "float",
+			"name": "Micro-Timing Jitter (ms)",
+			"description": "Optional start delay jitter via FMOD setDelay (never truncates samples).",
+			"default": 1.5,
+			"min": 0.0,
+			"max": 4.0,
+			"control": {
+				"slider": true,
+				"slider-step": 0.1,
+				"input": true,
+				"arrows": false
+			}
+		},
+		"micro-pan": {
+			"type": "float",
+			"name": "Micro-Pan Range",
+			"description": "Subtle stereo placement jitter (+/- value, max 0.08).",
+			"default": 0.05,
+			"min": 0.0,
+			"max": 0.08,
+			"control": {
+				"slider": true,
+				"slider-step": 0.005,
+				"input": true,
+				"arrows": false
+			}
+		},
+		"dsp-section": {
+			"type": "title",
+			"name": "External Mic DSP"
+		},
+		"mic-realism": {
+			"type": "float",
+			"name": "Mic Realism (%)",
+			"description": "Overall depth of the open, non-muddy external microphone DSP chain.",
+			"default": 45.0,
+			"min": 0.0,
+			"max": 100.0,
+			"control": {
+				"slider": true,
+				"slider-step": 1.0,
+				"input": true,
+				"arrows": false
+			}
+		},
+		"highpass-hz": {
+			"type": "float",
+			"name": "Highpass Cutoff (Hz)",
+			"description": "Removes digital sub-rumble below this frequency (default 95 Hz).",
+			"default": 95.0,
+			"min": 20.0,
+			"max": 220.0,
+			"control": {
+				"slider": true,
+				"slider-step": 5.0,
+				"input": true,
+				"arrows": false
+			}
+		},
+		"lowpass-hz": {
+			"type": "float",
+			"name": "Lowpass Cutoff (Hz)",
+			"description": "Gently softens harsh digital grit while keeping click attack crisp (default 14200 Hz).",
+			"default": 14200.0,
+			"min": 8000.0,
+			"max": 22000.0,
+			"control": {
+				"slider": true,
+				"slider-step": 100.0,
+				"input": true,
+				"arrows": false
+			}
+		},
+		"reverb-decay-ms": {
+			"type": "float",
+			"name": "Room Decay (ms)",
+			"description": "Short desk/room reverb decay time (250-380 ms recommended).",
+			"default": 300.0,
+			"min": 100.0,
+			"max": 600.0,
+			"control": {
+				"slider": true,
+				"slider-step": 10.0,
+				"input": true,
+				"arrows": false
+			}
+		},
+		"limiter-enabled": {
+			"type": "bool",
+			"name": "Peak Limiter",
+			"description": "Protects output from clipping when boosting volume above 100%.",
+			"default": true
+		}
+	}
+}

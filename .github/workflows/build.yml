@@ -1,0 +1,56 @@
+name: Build Geode Mod
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+    branches: ["main", "master"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.config.name }}
+    runs-on: ${{ matrix.config.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - name: Android64
+            os: ubuntu-latest
+            target: Android64
+            android-min-sdk: 31
+          - name: Win64
+            os: windows-latest
+            target: Win64
+            android-min-sdk: 31
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Build Geode mod
+        uses: geode-sdk/build-geode-mod@main
+        with:
+          target: ${{ matrix.config.target }}
+          sdk: given
+          build-config: Release
+          android-min-sdk: ${{ matrix.config.android-min-sdk }}
+          combine: true
+
+  package:
+    name: Package Combined .geode
+    needs: ["build"]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Combine Android64 and Win64 .geode packages
+        id: build
+        uses: geode-sdk/build-geode-mod/combine@main
+
+      - name: Upload Build Output
+        uses: actions/upload-artifact@v7
+        with:
+          name: Build Output
+          path: ${{ steps.build.outputs.build-output }}
