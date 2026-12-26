@@ -33,7 +33,7 @@ public:
     void onExit() override;
 
 private:
-    bool init(
+    bool initSlider(
         float width,
         float minVal,
         float maxVal,
@@ -41,7 +41,7 @@ private:
         float initialVal,
         ValueCallback onChange
     );
-    bool isEffectivelyVisible() const;
+    bool isEffectivelyVisible();
     void updateFromTouch(cocos2d::CCTouch* touch);
     void refreshVisuals();
 

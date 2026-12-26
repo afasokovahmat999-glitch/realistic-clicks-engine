@@ -137,7 +137,7 @@ FlatSlider* FlatSlider::create(
     ValueCallback onChange
 ) {
     auto* ret = new FlatSlider();
-    if (ret && ret->init(width, minVal, maxVal, step, initialVal, std::move(onChange))) {
+    if (ret && ret->initSlider(width, minVal, maxVal, step, initialVal, std::move(onChange))) {
         ret->autorelease();
         return ret;
     }
@@ -145,7 +145,7 @@ FlatSlider* FlatSlider::create(
     return nullptr;
 }
 
-bool FlatSlider::init(
+bool FlatSlider::initSlider(
     float width,
     float minVal,
     float maxVal,
@@ -204,8 +204,8 @@ void FlatSlider::onExit() {
     CCLayer::onExit();
 }
 
-bool FlatSlider::isEffectivelyVisible() const {
-    CCNode const* node = this;
+bool FlatSlider::isEffectivelyVisible() {
+    CCNode* node = this;
     while (node) {
         if (!node->isVisible()) {
             return false;
