@@ -2,6 +2,7 @@
 
 #include <Geode/loader/Log.hpp>
 #include <Geode/loader/Mod.hpp>
+#include <matjson.hpp>
 #include <fmod.hpp>
 #include <fmod_errors.h>
 
@@ -179,6 +180,39 @@ std::string PackManager::pathToUtf8(std::filesystem::path const& path) {
     return std::string(reinterpret_cast<char const*>(u8.data()), u8.size());
 }
 
+void PackManager::installBundledDefaultPack(std::filesystem::path const& packsDir) {
+    auto* mod = Mod::get();
+    if (!mod) return;
+
+    auto destPack = packsDir / "arshadow-default";
+    std::error_code ec;
+    if (std::filesystem::exists(destPack / "pack.json", ec)) {
+        return;
+    }
+
+    auto resDir = mod->getResourcesDir();
+    if (resDir.empty()) return;
+
+    // Geode bundles resources flat or preserving relative paths depending on loader version.
+    auto srcPack = resDir / "packs" / "arshadow-default";
+    if (!std::filesystem::exists(srcPack, ec)) {
+        return;
+    }
+
+    std::filesystem::create_directories(destPack, ec);
+    std::filesystem::copy(
+        srcPack,
+        destPack,
+        std::filesystem::copy_options::recursive | std::filesystem::copy_options::skip_existing,
+        ec
+    );
+    if (ec) {
+        log::warn("Could not copy bundled default pack: {}", ec.message());
+    } else {
+        log::info("Installed bundled default pack: arshadow-default");
+    }
+}
+
 bool PackManager::ensureDirectories() {
     auto* mod = Mod::get();
     if (!mod) {
@@ -186,10 +220,18 @@ bool PackManager::ensureDirectories() {
     }
 
     m_baseDir = mod->getConfigDir(true);
+    m_packsDir = m_baseDir / "packs";
     m_clicksDir = m_baseDir / "clicks";
     m_releasesDir = m_baseDir / "releases";
 
     std::error_code ec;
+    std::filesystem::create_directories(m_packsDir, ec);
+    if (ec) {
+        log::error("Failed to create packs dir '{}': {}", pathToUtf8(m_packsDir), ec.message());
+        return false;
+    }
+
+    ec.clear();
     std::filesystem::create_directories(m_clicksDir, ec);
     if (ec) {
         log::error("Failed to create clicks dir '{}': {}", pathToUtf8(m_clicksDir), ec.message());
@@ -203,8 +245,103 @@ bool PackManager::ensureDirectories() {
         return false;
     }
 
+    installBundledDefaultPack(m_packsDir);
     writeHelperNoteIfEmpty(m_baseDir, m_clicksDir, m_releasesDir);
+    refreshPackList();
     return true;
+}
+
+void PackManager::refreshPackList() {
+    m_availablePacks.clear();
+
+    std::error_code ec;
+    if (std::filesystem::exists(m_packsDir, ec) && std::filesystem::is_directory(m_packsDir, ec)) {
+        for (auto const& entry : std::filesystem::directory_iterator(
+                 m_packsDir, std::filesystem::directory_options::skip_permission_denied, ec)) {
+            std::error_code entryEc;
+            if (!entry.is_directory(entryEc) || entryEc) continue;
+
+            auto root = entry.path();
+            std::string folderId = pathToUtf8(root.filename());
+            PackInfo info;
+            info.id = folderId;
+            info.name = folderId;
+            info.rootDir = root;
+            info.clicksDir = root / "clicks";
+            info.releasesDir = root / "releases";
+
+            auto metaPath = root / "pack.json";
+            bool hasMeta = std::filesystem::exists(metaPath, entryEc);
+            if (hasMeta) {
+                std::ifstream in(metaPath, std::ios::binary);
+                std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                if (auto parsed = matjson::parse(raw); parsed.isOk()) {
+                    auto const& obj = parsed.unwrap();
+                    if (auto v = obj.get<std::string>("name"); v.isOk() && !v.unwrap().empty()) {
+                        info.name = v.unwrap();
+                    }
+                    if (auto v = obj.get<std::string>("author"); v.isOk()) {
+                        info.author = v.unwrap();
+                    }
+                    if (auto v = obj.get<std::string>("clicks"); v.isOk() && !v.unwrap().empty()) {
+                        info.clicksDir = root / v.unwrap();
+                    }
+                    if (auto v = obj.get<std::string>("releases"); v.isOk() && !v.unwrap().empty()) {
+                        info.releasesDir = root / v.unwrap();
+                    }
+                }
+            }
+
+            bool hasAudioSubdir =
+                std::filesystem::is_directory(info.clicksDir, entryEc) ||
+                std::filesystem::is_directory(info.releasesDir, entryEc);
+            if (hasMeta || hasAudioSubdir) {
+                m_availablePacks.push_back(std::move(info));
+            }
+        }
+    }
+
+    std::sort(m_availablePacks.begin(), m_availablePacks.end(), [](PackInfo const& a, PackInfo const& b) {
+        return a.name < b.name;
+    });
+
+    // Always expose legacy root clicks/ and releases/ for backward compatibility.
+    PackInfo legacy;
+    legacy.id = "__legacy__";
+    legacy.name = "Root (clicks/ & releases/)";
+    legacy.rootDir = m_baseDir;
+    legacy.clicksDir = m_baseDir / "clicks";
+    legacy.releasesDir = m_baseDir / "releases";
+    legacy.isLegacy = true;
+    m_availablePacks.push_back(std::move(legacy));
+
+    if (auto* mod = Mod::get()) {
+        m_activePackId = mod->getSettingValue<std::string>("active-pack");
+    }
+
+    // Fallback to first valid pack if saved id doesn't exist anymore.
+    bool found = std::any_of(m_availablePacks.begin(), m_availablePacks.end(), [this](PackInfo const& p) {
+        return p.id == m_activePackId;
+    });
+    if (!found && !m_availablePacks.empty()) {
+        m_activePackId = m_availablePacks.front().id;
+    }
+}
+
+PackInfo const* PackManager::activePack() const noexcept {
+    for (auto const& p : m_availablePacks) {
+        if (p.id == m_activePackId) {
+            return &p;
+        }
+    }
+    return m_availablePacks.empty() ? nullptr : &m_availablePacks.front();
+}
+
+void PackManager::setActivePackId(std::string const& packId) {
+    m_activePackId = packId;
+    if (auto* mod = Mod::get()) {
+        mod->setSettingValue<std::string>("active-pack", packId);
+    }
 }
 
 bool PackManager::isSupportedAudioExtension(std::filesystem::path const& path) {
@@ -352,12 +489,16 @@ PackLoadStats PackManager::reload(FMOD::System* system) {
     std::vector<LoadedSample> newReleases;
     unsigned long long totalBytes = 0;
 
+    auto const* active = activePack();
+    auto activeClicksDir = active ? active->clicksDir : m_clicksDir;
+    auto activeReleasesDir = active ? active->releasesDir : m_releasesDir;
+
     loadFolder(
-        system, m_clicksDir, "click",
+        system, activeClicksDir, "click",
         newClicks, newStats.clicksFailed, newStats.totalScanned, totalBytes
     );
     loadFolder(
-        system, m_releasesDir, "release",
+        system, activeReleasesDir, "release",
         newReleases, newStats.releasesFailed, newStats.totalScanned, totalBytes
     );
 

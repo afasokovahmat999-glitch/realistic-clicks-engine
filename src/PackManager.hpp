@@ -25,6 +25,16 @@ struct LoadedSample {
     float defaultFreq = 48000.0f;
 };
 
+struct PackInfo {
+    std::string id;
+    std::string name;
+    std::string author;
+    std::filesystem::path rootDir;
+    std::filesystem::path clicksDir;
+    std::filesystem::path releasesDir;
+    bool isLegacy = false;
+};
+
 struct PackLoadStats {
     size_t clicksLoaded = 0;
     size_t releasesLoaded = 0;
@@ -83,14 +93,22 @@ public:
     PackLoadStats const& lastStats() const noexcept { return m_stats; }
 
     std::filesystem::path const& baseDir() const noexcept { return m_baseDir; }
+    std::filesystem::path const& packsDir() const noexcept { return m_packsDir; }
     std::filesystem::path const& clicksDir() const noexcept { return m_clicksDir; }
     std::filesystem::path const& releasesDir() const noexcept { return m_releasesDir; }
+
+    std::vector<PackInfo> const& availablePacks() const noexcept { return m_availablePacks; }
+    PackInfo const* activePack() const noexcept;
+    void refreshPackList();
+    void setActivePackId(std::string const& packId);
+    std::string const& activePackId() const noexcept { return m_activePackId; }
 
     static std::string pathToUtf8(std::filesystem::path const& path);
 
 private:
     static bool isSupportedAudioExtension(std::filesystem::path const& path);
     static std::vector<std::filesystem::path> collectAudioFiles(std::filesystem::path const& dir);
+    static void installBundledDefaultPack(std::filesystem::path const& packsDir);
     static void loadFolder(
         FMOD::System* system,
         std::filesystem::path const& dir,
@@ -103,8 +121,12 @@ private:
     static void releaseSamples(std::vector<LoadedSample>& samples);
 
     std::filesystem::path m_baseDir;
+    std::filesystem::path m_packsDir;
     std::filesystem::path m_clicksDir;
     std::filesystem::path m_releasesDir;
+
+    std::vector<PackInfo> m_availablePacks;
+    std::string m_activePackId;
 
     std::vector<LoadedSample> m_clicks;
     std::vector<LoadedSample> m_releases;

@@ -20,6 +20,12 @@
 			"required": false
 		}
 	},
+	"resources": {
+		"files": [
+			"resources/packs/arshadow-default/pack.json",
+			"resources/packs/arshadow-default/clicks/*.wav"
+		]
+	},
 	"settings": {
 		"ui-section": {
 			"type": "title",
@@ -32,6 +38,12 @@
 			"buttons": {
 				"open": "Open"
 			}
+		},
+		"active-pack": {
+			"type": "string",
+			"name": "Active Click Pack",
+			"description": "Folder name inside packs/ (or __legacy__ for root clicks/ & releases/).",
+			"default": "arshadow-default"
 		},
 		"enabled": {
 			"type": "bool",

@@ -1,0 +1,8 @@
+{
+  "name": "ARShadow Default (Extracted)",
+  "author": "Realistic Clicks Engine",
+  "description": "Music-reduced click slices extracted from the reference video.",
+  "clicks": "clicks",
+  "releases": "releases",
+  "version": "1.0.0"
+}

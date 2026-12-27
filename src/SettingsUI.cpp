@@ -428,24 +428,44 @@ void SettingsPopup::buildTabs() {
             [](float v) { return fmt::format("{:.0f}%", v * 100.0f); });
         addRowDivider(tab, 83.0f);
 
-        auto* pathTitle = CCLabelBMFont::create("Pack Directory (clicks/ & releases/)", "chatFont.fnt");
-        pathTitle->setAnchorPoint({0.0f, 0.5f});
-        pathTitle->setColor(kTextSecondary);
-        pathTitle->setScale(0.47f);
-        pathTitle->setPosition({kRowLabelX, 68.0f});
-        tab->addChild(pathTitle, 2);
+        auto* packTitle = CCLabelBMFont::create("Active Pack", "chatFont.fnt");
+        packTitle->setAnchorPoint({0.0f, 0.5f});
+        packTitle->setColor(kTextSecondary);
+        packTitle->setScale(0.54f);
+        packTitle->setPosition({kRowLabelX, 66.0f});
+        tab->addChild(packTitle, 2);
 
-        std::string dirStr = PackManager::pathToUtf8(AudioEngine::get().packManager().baseDir());
+        auto* prevBtn = CCMenuItemExt::createSpriteExtra(
+            makeFlatButtonVisual("<", 24.0f, 20.0f, kSurfaceElevated, kBorderSubtle, kTextPrimary, 0.55f),
+            [this](auto*) { this->onSwitchPack(-1); }
+        );
+        prevBtn->setPosition({kSliderX + 12.0f, 66.0f});
+        m_contentMenus[0]->addChild(prevBtn);
+
+        m_activePackLabel = CCLabelBMFont::create("", "chatFont.fnt");
+        m_activePackLabel->setAnchorPoint({0.5f, 0.5f});
+        m_activePackLabel->setColor(kTextPrimary);
+        m_activePackLabel->setPosition({kSliderX + kSliderW * 0.5f + 22.0f, 66.0f});
+        tab->addChild(m_activePackLabel, 2);
+
+        auto* nextBtn = CCMenuItemExt::createSpriteExtra(
+            makeFlatButtonVisual(">", 24.0f, 20.0f, kSurfaceElevated, kBorderSubtle, kTextPrimary, 0.55f),
+            [this](auto*) { this->onSwitchPack(1); }
+        );
+        nextBtn->setPosition({kValueRightX - 12.0f, 66.0f});
+        m_contentMenus[0]->addChild(nextBtn);
+
+        std::string dirStr = PackManager::pathToUtf8(AudioEngine::get().packManager().packsDir());
         if (dirStr.empty()) {
-            dirStr = PackManager::pathToUtf8(Mod::get()->getConfigDir(true));
+            dirStr = PackManager::pathToUtf8(Mod::get()->getConfigDir(true) / "packs");
         }
         m_packPathLabel = CCLabelBMFont::create(
             shortenPathForDisplay(dirStr).c_str(), "chatFont.fnt"
         );
         m_packPathLabel->setAnchorPoint({0.0f, 0.5f});
         m_packPathLabel->setColor(kTextMuted);
-        m_packPathLabel->limitLabelWidth(kPopupW - kPadX * 2.0f, 0.43f, 0.30f);
-        m_packPathLabel->setPosition({kRowLabelX, 54.0f});
+        m_packPathLabel->limitLabelWidth(kPopupW - kPadX * 2.0f, 0.41f, 0.28f);
+        m_packPathLabel->setPosition({kRowLabelX, 50.0f});
         tab->addChild(m_packPathLabel, 2);
     }
 
@@ -718,6 +738,41 @@ void SettingsPopup::refreshStatusText() {
     if (m_statusLabel) {
         m_statusLabel->setString(status.c_str());
     }
+    refreshPackSelectorLabel();
+}
+
+void SettingsPopup::refreshPackSelectorLabel() {
+    if (!m_activePackLabel) return;
+    auto const* active = AudioEngine::get().packManager().activePack();
+    std::string label = active ? active->name : "None";
+    m_activePackLabel->setString(label.c_str());
+    m_activePackLabel->limitLabelWidth(178.0f, 0.50f, 0.32f);
+}
+
+void SettingsPopup::onSwitchPack(int delta) {
+    auto& pm = AudioEngine::get().packManager();
+    pm.refreshPackList();
+    auto const& packs = pm.availablePacks();
+    if (packs.empty()) return;
+
+    int cur = 0;
+    for (size_t i = 0; i < packs.size(); ++i) {
+        if (packs[i].id == pm.activePackId()) {
+            cur = static_cast<int>(i);
+            break;
+        }
+    }
+    int n = static_cast<int>(packs.size());
+    int next = ((cur + delta) % n + n) % n;
+    pm.setActivePackId(packs[next].id);
+
+    auto stats = AudioEngine::get().reloadPack();
+    refreshStatusText();
+    Notification::create(
+        fmt::format("{}: {} clicks, {} releases", packs[next].name, stats.clicksLoaded, stats.releasesLoaded),
+        NotificationIcon::Info,
+        1.8f
+    )->show();
 }
 
 void SettingsPopup::onReloadPack(CCObject*) {

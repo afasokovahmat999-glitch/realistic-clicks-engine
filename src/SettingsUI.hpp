@@ -120,9 +120,12 @@ private:
     void onReloadPack(cocos2d::CCObject*);
     void onAutoTunePack(cocos2d::CCObject*);
     void onTestClick(cocos2d::CCObject*);
+    void onSwitchPack(int delta);
+    void refreshPackSelectorLabel();
 
     cocos2d::CCLabelBMFont* m_statusLabel = nullptr;
     cocos2d::CCLabelBMFont* m_packPathLabel = nullptr;
+    cocos2d::CCLabelBMFont* m_activePackLabel = nullptr;
 
     Tab m_activeTab = Tab::Engine;
     std::array<cocos2d::CCNode*, 3> m_tabContainers{};
