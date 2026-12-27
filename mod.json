@@ -53,7 +53,7 @@
 			"type": "float",
 			"name": "Base Volume",
 			"description": "Master linear gain multiplier (0.0 to 2.0). Values above 1.0 boost quiet packs safely through the limiter.",
-			"default": 1.0,
+			"default": 1.2,
 			"min": 0.0,
 			"max": 2.0,
 			"control": {
@@ -174,8 +174,8 @@
 		"micro-pan": {
 			"type": "float",
 			"name": "Micro-Pan Range",
-			"description": "Subtle stereo placement jitter (+/- value, max 0.08).",
-			"default": 0.05,
+			"description": "Subtle stereo placement jitter (+/- value, max 0.08). Default 0.02 matches single-mic recordings.",
+			"default": 0.02,
 			"min": 0.0,
 			"max": 0.08,
 			"control": {
@@ -192,8 +192,8 @@
 		"mic-realism": {
 			"type": "float",
 			"name": "Mic Realism (%)",
-			"description": "Overall depth of the open, non-muddy external microphone DSP chain.",
-			"default": 45.0,
+			"description": "Overall depth of the warm, external microphone DSP chain.",
+			"default": 70.0,
 			"min": 0.0,
 			"max": 100.0,
 			"control": {
@@ -206,8 +206,8 @@
 		"highpass-hz": {
 			"type": "float",
 			"name": "Highpass Cutoff (Hz)",
-			"description": "Removes digital sub-rumble below this frequency (default 95 Hz).",
-			"default": 95.0,
+			"description": "Removes digital sub-rumble below this frequency (default 85 Hz to keep warm desk thump).",
+			"default": 85.0,
 			"min": 20.0,
 			"max": 220.0,
 			"control": {
@@ -220,8 +220,8 @@
 		"lowpass-hz": {
 			"type": "float",
 			"name": "Lowpass Cutoff (Hz)",
-			"description": "Gently softens harsh digital grit while keeping click attack crisp (default 14200 Hz).",
-			"default": 14200.0,
+			"description": "Rolls off harsh digital top-end grit like an external microphone (default 10800 Hz).",
+			"default": 10800.0,
 			"min": 8000.0,
 			"max": 22000.0,
 			"control": {
@@ -235,7 +235,7 @@
 			"type": "float",
 			"name": "Room Decay (ms)",
 			"description": "Short desk/room reverb decay time (250-380 ms recommended).",
-			"default": 300.0,
+			"default": 340.0,
 			"min": 100.0,
 			"max": 600.0,
 			"control": {

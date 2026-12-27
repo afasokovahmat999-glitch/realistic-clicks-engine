@@ -19,7 +19,7 @@ namespace rce {
 struct EngineParams {
     bool enabled = true;
     bool releasesEnabled = true;
-    float baseVolume = 1.0f;          // 0.0 - 2.0 (boost supported)
+    float baseVolume = 1.2f;          // 0.0 - 2.0 (boost supported)
     float releaseVolumeRatio = 0.78f; // 0.2 - 1.2
     float volumeVariance = 0.16f;     // 0.0 - 0.40 (fractional)
     bool spamDynamics = true;
@@ -28,11 +28,11 @@ struct EngineParams {
     float accentBoost = 0.06f;        // 0.0 - 0.15 (fractional)
     float pitchVariance = 0.05f;      // 0.0 - 0.12 (fractional)
     float microTimingMs = 1.5f;       // 0.0 - 4.0 ms
-    float microPan = 0.05f;           // 0.0 - 0.08
-    float micRealism = 0.45f;         // 0.0 - 1.0 (fractional)
-    float highpassHz = 95.0f;         // 20 - 220 Hz
-    float lowpassHz = 14200.0f;       // 8000 - 22000 Hz
-    float reverbDecayMs = 300.0f;     // 100 - 600 ms
+    float microPan = 0.02f;           // 0.0 - 0.08
+    float micRealism = 0.70f;         // 0.0 - 1.0 (fractional)
+    float highpassHz = 85.0f;         // 20 - 220 Hz
+    float lowpassHz = 10800.0f;       // 8000 - 22000 Hz
+    float reverbDecayMs = 340.0f;     // 100 - 600 ms
     bool limiterEnabled = true;
 };
 

@@ -247,19 +247,19 @@ void AudioEngine::applyDspSettings() {
         m_reverbDsp->setBypass(!micActive);
         if (micActive) {
             float decayMs = std::clamp(m_params.reverbDecayMs, 100.0f, 600.0f);
-            // Maps 0.01..1.0 cleanly toward -34..-18 dB (default 45% lands near -24 dB).
-            float wetDb = lerpF(-32.0f, -18.0f, amt);
+            // Maps 0.01..1.0 cleanly toward -30..-16 dB (default 70% lands near -20 dB).
+            float wetDb = lerpF(-30.0f, -16.0f, amt);
             m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_DECAYTIME, decayMs);
-            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_EARLYDELAY, 8.0f);
-            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_LATEDELAY, 14.0f);
-            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_HFREFERENCE, 5000.0f);
-            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_HFDECAYRATIO, 65.0f);
-            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_DIFFUSION, 70.0f);
-            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_DENSITY, 75.0f);
+            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_EARLYDELAY, 10.0f);
+            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_LATEDELAY, 16.0f);
+            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_HFREFERENCE, 4500.0f);
+            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_HFDECAYRATIO, 60.0f);
+            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_DIFFUSION, 72.0f);
+            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_DENSITY, 78.0f);
             m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_LOWSHELFFREQUENCY, 250.0f);
-            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_LOWSHELFGAIN, -4.0f);
-            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_HIGHCUT, 9000.0f);
-            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_EARLYLATEMIX, 35.0f);
+            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_LOWSHELFGAIN, -3.0f);
+            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_HIGHCUT, 7500.0f);
+            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_EARLYLATEMIX, 38.0f);
             m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_WETLEVEL, wetDb);
             m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_DRYLEVEL, 0.0f);
         }
@@ -270,12 +270,12 @@ void AudioEngine::applyDspSettings() {
         bool compActive = micActive || m_params.baseVolume > 1.05f;
         m_compressorDsp->setBypass(!compActive);
         if (compActive) {
-            float ratio = lerpF(1.4f, 2.5f, amt);
-            float threshold = lerpF(-3.0f, -8.0f, amt);
+            float ratio = lerpF(1.6f, 3.2f, amt);
+            float threshold = lerpF(-4.0f, -10.0f, amt);
             m_compressorDsp->setParameterFloat(FMOD_DSP_COMPRESSOR_THRESHOLD, threshold);
             m_compressorDsp->setParameterFloat(FMOD_DSP_COMPRESSOR_RATIO, ratio);
-            m_compressorDsp->setParameterFloat(FMOD_DSP_COMPRESSOR_ATTACK, 12.0f);
-            m_compressorDsp->setParameterFloat(FMOD_DSP_COMPRESSOR_RELEASE, 65.0f);
+            m_compressorDsp->setParameterFloat(FMOD_DSP_COMPRESSOR_ATTACK, 8.0f);
+            m_compressorDsp->setParameterFloat(FMOD_DSP_COMPRESSOR_RELEASE, 55.0f);
             m_compressorDsp->setParameterFloat(FMOD_DSP_COMPRESSOR_GAINMAKEUP, 0.0f);
             m_compressorDsp->setParameterBool(FMOD_DSP_COMPRESSOR_LINKED, true);
         }
