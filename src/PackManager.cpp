@@ -101,8 +101,9 @@ void ShuffleBag::reset(size_t count) {
 }
 
 bool ShuffleBag::isInRecentHistory(size_t idx) const {
-    for (size_t i = 0; i < m_historyLen; ++i) {
-        if (m_recentHistory[i] == idx) {
+    for (size_t back = 0; back < m_historyLen; ++back) {
+        size_t pos = (m_historyHead + kMaxHistory - 1 - back) % kMaxHistory;
+        if (m_recentHistory[pos] == idx) {
             return true;
         }
     }
@@ -110,15 +111,11 @@ bool ShuffleBag::isInRecentHistory(size_t idx) const {
 }
 
 size_t ShuffleBag::recentHistoryAge(size_t idx) const {
-    // Returns 0 for oldest slot, larger for more recent; kMaxHistory if absent.
-    if (m_historyLen == 0) {
-        return 0;
-    }
-    size_t start = (m_historyLen == kMaxHistory) ? m_historyHead : 0;
-    for (size_t age = 0; age < m_historyLen; ++age) {
-        size_t pos = (start + age) % kMaxHistory;
+    // Returns 0 for oldest slot, larger for more recent.
+    for (size_t back = 0; back < m_historyLen; ++back) {
+        size_t pos = (m_historyHead + kMaxHistory - 1 - back) % kMaxHistory;
         if (m_recentHistory[pos] == idx) {
-            return age;
+            return m_historyLen - 1 - back;
         }
     }
     return 0;
@@ -132,16 +129,10 @@ void ShuffleBag::pushHistory(size_t idx) {
     if (cap == 0) {
         return;
     }
+    m_recentHistory[m_historyHead] = idx;
+    m_historyHead = (m_historyHead + 1) % kMaxHistory;
     if (m_historyLen < cap) {
-        size_t writePos = (m_historyHead + m_historyLen) % kMaxHistory;
-        m_recentHistory[writePos] = idx;
         ++m_historyLen;
-    } else {
-        m_recentHistory[m_historyHead] = idx;
-        m_historyHead = (m_historyHead + 1) % kMaxHistory;
-        if (m_historyLen > cap) {
-            m_historyLen = cap;
-        }
     }
 }
 
