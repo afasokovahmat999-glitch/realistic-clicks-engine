@@ -100,9 +100,9 @@ bool AudioEngine::init() {
 
     // Attach to master group directly so custom clicks stay audible and
     // consistent even when vanilla GD SFX volume is lowered or muted.
-    FMOD::ChannelGroup* masterGroup = nullptr;
-    if (m_system->getMasterChannelGroup(&masterGroup) == FMOD_OK && masterGroup) {
-        logFmodIfError("master->addGroup", masterGroup->addGroup(m_channelGroup, true, nullptr));
+    m_masterGroup = nullptr;
+    if (m_system->getMasterChannelGroup(&m_masterGroup) == FMOD_OK && m_masterGroup) {
+        logFmodIfError("master->addGroup", m_masterGroup->addGroup(m_channelGroup, true, nullptr));
     }
 
     initDspChain();
@@ -160,6 +160,30 @@ bool AudioEngine::initDspChain() {
     attachDsp(FMOD_DSP_TYPE_COMPRESSOR, "create Compressor DSP", m_compressorDsp);
     attachDsp(FMOD_DSP_TYPE_LIMITER, "create Limiter DSP", m_limiterDsp);
 
+    // Shared master glue bus (music + clicks together):
+    //   Master -> Glue Reverb -> Glue Compressor -> Glue Limiter -> Speakers
+    if (m_masterGroup) {
+        auto attachMasterDsp = [this](FMOD_DSP_TYPE type, char const* label, FMOD::DSP*& outDsp) {
+            FMOD::DSP* dsp = nullptr;
+            FMOD_RESULT r = m_system->createDSPByType(type, &dsp);
+            if (r != FMOD_OK || !dsp) {
+                logFmodIfError(label, r);
+                return;
+            }
+            r = m_masterGroup->addDSP(FMOD_CHANNELCONTROL_DSP_HEAD, dsp);
+            if (r != FMOD_OK) {
+                logFmodIfError("master addDSP", r);
+                dsp->release();
+                return;
+            }
+            outDsp = dsp;
+        };
+
+        attachMasterDsp(FMOD_DSP_TYPE_SFXREVERB, "create Glue Reverb DSP", m_glueReverbDsp);
+        attachMasterDsp(FMOD_DSP_TYPE_COMPRESSOR, "create Glue Compressor DSP", m_glueCompDsp);
+        attachMasterDsp(FMOD_DSP_TYPE_LIMITER, "create Glue Limiter DSP", m_glueLimiterDsp);
+    }
+
     return true;
 }
 
@@ -177,6 +201,19 @@ void AudioEngine::releaseDspChain() {
     detachAndRelease(m_reverbDsp);
     detachAndRelease(m_lowpassDsp);
     detachAndRelease(m_highpassDsp);
+
+    auto detachMasterAndRelease = [this](FMOD::DSP*& dsp) {
+        if (!dsp) return;
+        if (m_masterGroup) {
+            m_masterGroup->removeDSP(dsp);
+        }
+        releaseDsp(dsp);
+    };
+
+    detachMasterAndRelease(m_glueLimiterDsp);
+    detachMasterAndRelease(m_glueCompDsp);
+    detachMasterAndRelease(m_glueReverbDsp);
+    m_masterGroup = nullptr;
 }
 
 void AudioEngine::syncParamsFromSettings() {
@@ -203,6 +240,8 @@ void AudioEngine::syncParamsFromSettings() {
     p.lowpassHz = std::clamp(static_cast<float>(mod->getSettingValue<double>("lowpass-hz")), 8000.0f, 22000.0f);
     p.reverbDecayMs = std::clamp(static_cast<float>(mod->getSettingValue<double>("reverb-decay-ms")), 100.0f, 600.0f);
     p.limiterEnabled = mod->getSettingValue<bool>("limiter-enabled");
+    p.glueEnabled = mod->getSettingValue<bool>("glue-enabled");
+    p.glueAmount = std::clamp(static_cast<float>(mod->getSettingValue<double>("glue-amount")) * 0.01f, 0.0f, 1.0f);
 
     {
         std::lock_guard<std::mutex> lock(m_mutex);
@@ -289,6 +328,49 @@ void AudioEngine::applyDspSettings() {
             m_limiterDsp->setParameterFloat(FMOD_DSP_LIMITER_CEILING, -0.3f);
             m_limiterDsp->setParameterFloat(FMOD_DSP_LIMITER_MAXIMIZERGAIN, 0.0f);
             m_limiterDsp->setParameterFloat(FMOD_DSP_LIMITER_MODE, 1.0f); // Linked stereo channels
+        }
+    }
+
+    // 6. Shared Master Glue Bus (music + clicks together = one mic recording feel).
+    bool const glueActive = m_params.glueEnabled && m_params.glueAmount > 0.01f;
+    float const g = m_params.glueAmount;
+    if (m_glueReverbDsp) {
+        m_glueReverbDsp->setBypass(!glueActive);
+        if (glueActive) {
+            m_glueReverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_DECAYTIME, lerpF(180.0f, 320.0f, g));
+            m_glueReverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_EARLYDELAY, 9.0f);
+            m_glueReverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_LATEDELAY, 14.0f);
+            m_glueReverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_HFREFERENCE, 4200.0f);
+            m_glueReverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_HFDECAYRATIO, 58.0f);
+            m_glueReverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_DIFFUSION, 72.0f);
+            m_glueReverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_DENSITY, 78.0f);
+            m_glueReverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_LOWSHELFFREQUENCY, 260.0f);
+            m_glueReverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_LOWSHELFGAIN, -4.0f);
+            m_glueReverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_HIGHCUT, 7200.0f);
+            m_glueReverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_EARLYLATEMIX, 32.0f);
+            m_glueReverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_WETLEVEL, lerpF(-36.0f, -22.0f, g));
+            m_glueReverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_DRYLEVEL, 0.0f);
+        }
+    }
+    if (m_glueCompDsp) {
+        m_glueCompDsp->setBypass(!glueActive);
+        if (glueActive) {
+            // Subtle AGC glue: clicks gently kiss the music down ~1-2 dB like a phone mic.
+            m_glueCompDsp->setParameterFloat(FMOD_DSP_COMPRESSOR_THRESHOLD, lerpF(-10.0f, -18.0f, g));
+            m_glueCompDsp->setParameterFloat(FMOD_DSP_COMPRESSOR_RATIO, lerpF(1.6f, 3.6f, g));
+            m_glueCompDsp->setParameterFloat(FMOD_DSP_COMPRESSOR_ATTACK, 6.0f);
+            m_glueCompDsp->setParameterFloat(FMOD_DSP_COMPRESSOR_RELEASE, 90.0f);
+            m_glueCompDsp->setParameterFloat(FMOD_DSP_COMPRESSOR_GAINMAKEUP, lerpF(0.0f, 1.5f, g));
+            m_glueCompDsp->setParameterBool(FMOD_DSP_COMPRESSOR_LINKED, true);
+        }
+    }
+    if (m_glueLimiterDsp) {
+        m_glueLimiterDsp->setBypass(!glueActive);
+        if (glueActive) {
+            m_glueLimiterDsp->setParameterFloat(FMOD_DSP_LIMITER_RELEASETIME, 35.0f);
+            m_glueLimiterDsp->setParameterFloat(FMOD_DSP_LIMITER_CEILING, -0.3f);
+            m_glueLimiterDsp->setParameterFloat(FMOD_DSP_LIMITER_MAXIMIZERGAIN, 0.0f);
+            m_glueLimiterDsp->setParameterFloat(FMOD_DSP_LIMITER_MODE, 1.0f);
         }
     }
 }

@@ -491,18 +491,19 @@ void SettingsPopup::buildTabs() {
     // Tab 2: Mic DSP
     {
         auto* tab = m_tabContainers[2];
-        addToggleRow(tab, 198.0f, "Peak Limiter", "limiter-enabled");
-        addRowDivider(tab, 184.0f);
-        addSliderRow(tab, 168.0f, "Mic Realism", "mic-realism", 0.0f, 100.0f, 1.0f,
+        addToggleRow(tab, 198.0f, "Glue Music+Clicks", "glue-enabled");
+        addSliderRow(tab, 174.0f, "Glue Strength", "glue-amount", 0.0f, 100.0f, 1.0f,
             [](float v) { return fmt::format("{:.0f}%", v); });
-        addSliderRow(tab, 141.0f, "Highpass", "highpass-hz", 20.0f, 220.0f, 5.0f,
+        addRowDivider(tab, 160.0f);
+        addToggleRow(tab, 146.0f, "Peak Limiter", "limiter-enabled");
+        addSliderRow(tab, 123.0f, "Mic Realism", "mic-realism", 0.0f, 100.0f, 1.0f,
+            [](float v) { return fmt::format("{:.0f}%", v); });
+        addSliderRow(tab, 100.0f, "Highpass", "highpass-hz", 20.0f, 220.0f, 5.0f,
             [](float v) { return fmt::format("{:.0f} Hz", v); });
-        addSliderRow(tab, 114.0f, "Lowpass", "lowpass-hz", 8000.0f, 22000.0f, 100.0f,
+        addSliderRow(tab, 77.0f, "Lowpass", "lowpass-hz", 8000.0f, 22000.0f, 100.0f,
             [](float v) { return fmt::format("{:.0f} Hz", v); });
-        addSliderRow(tab, 87.0f, "Room Decay", "reverb-decay-ms", 100.0f, 600.0f, 10.0f,
+        addSliderRow(tab, 54.0f, "Room Decay", "reverb-decay-ms", 100.0f, 600.0f, 10.0f,
             [](float v) { return fmt::format("{:.0f} ms", v); });
-        addSliderRow(tab, 60.0f, "Single-Hit Accent", "accent-boost", 0.0f, 15.0f, 0.5f,
-            [](float v) { return fmt::format("+{:.1f}%", v); });
     }
 }
 

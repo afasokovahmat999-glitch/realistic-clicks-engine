@@ -51,6 +51,7 @@ void registerSettingListeners() {
     listenForSettingChanges<bool>("releases-enabled", syncBool);
     listenForSettingChanges<bool>("spam-dynamics", syncBool);
     listenForSettingChanges<bool>("limiter-enabled", syncBool);
+    listenForSettingChanges<bool>("glue-enabled", syncBool);
 
     listenForSettingChanges<double>("base-volume", syncDouble);
     listenForSettingChanges<double>("release-volume-ratio", syncDouble);
@@ -65,6 +66,7 @@ void registerSettingListeners() {
     listenForSettingChanges<double>("highpass-hz", syncDouble);
     listenForSettingChanges<double>("lowpass-hz", syncDouble);
     listenForSettingChanges<double>("reverb-decay-ms", syncDouble);
+    listenForSettingChanges<double>("glue-amount", syncDouble);
 
     ButtonSettingPressedEventV3(mod, "open-studio").listen([](std::string_view) {
         if (auto* popup = rce::SettingsPopup::create()) {

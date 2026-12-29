@@ -262,6 +262,26 @@
 			"name": "Peak Limiter",
 			"description": "Protects output from clipping when boosting volume above 100%.",
 			"default": true
+		},
+		"glue-enabled": {
+			"type": "bool",
+			"name": "Glue Music + Clicks",
+			"description": "Routes GD music and clicks through a shared master compressor, subtle room, and limiter so both feel recorded by one microphone.",
+			"default": true
+		},
+		"glue-amount": {
+			"type": "float",
+			"name": "Master Glue Strength (%)",
+			"description": "Blend amount for the shared music + clicks microphone glue bus.",
+			"default": 65.0,
+			"min": 0.0,
+			"max": 100.0,
+			"control": {
+				"slider": true,
+				"slider-step": 1.0,
+				"input": true,
+				"arrows": false
+			}
 		}
 	}
 }

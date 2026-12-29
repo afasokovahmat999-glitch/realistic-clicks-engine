@@ -34,6 +34,8 @@ struct EngineParams {
     float lowpassHz = 10800.0f;       // 8000 - 22000 Hz
     float reverbDecayMs = 340.0f;     // 100 - 600 ms
     bool limiterEnabled = true;
+    bool glueEnabled = true;
+    float glueAmount = 0.65f;         // 0.0 - 1.0 (shared music + clicks bus)
 };
 
 class AudioEngine {
@@ -95,11 +97,17 @@ private:
     mutable std::mutex m_mutex;
     FMOD::System* m_system = nullptr;
     FMOD::ChannelGroup* m_channelGroup = nullptr;
+    FMOD::ChannelGroup* m_masterGroup = nullptr;
     FMOD::DSP* m_highpassDsp = nullptr;
     FMOD::DSP* m_lowpassDsp = nullptr;
     FMOD::DSP* m_reverbDsp = nullptr;
     FMOD::DSP* m_compressorDsp = nullptr;
     FMOD::DSP* m_limiterDsp = nullptr;
+
+    // Shared master glue bus (applies to GD music + clicks together)
+    FMOD::DSP* m_glueReverbDsp = nullptr;
+    FMOD::DSP* m_glueCompDsp = nullptr;
+    FMOD::DSP* m_glueLimiterDsp = nullptr;
 
     bool m_initialized = false;
     EngineParams m_params;
