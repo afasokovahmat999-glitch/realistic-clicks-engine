@@ -286,7 +286,7 @@
 			"type": "float",
 			"name": "Release Volume Multiplier",
 			"description": "Relative loudness of release samples compared to presses.",
-			"default": 0.72,
+			"default": 0.42,
 			"min": 0.0,
 			"max": 1.5,
 			"control": {

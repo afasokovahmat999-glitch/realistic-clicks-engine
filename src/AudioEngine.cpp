@@ -145,7 +145,7 @@ AcousticParams AudioEngine::makePresetDefaults(RealismPreset preset) noexcept {
             p.stereoMicOffset = 0.04f;
             p.humanization = 0.65f;
             p.cpsScalingStrength = 0.65f;
-            p.releaseVolumeRatio = 0.72f;
+            p.releaseVolumeRatio = 0.42f;
             p.tuckWithMusic = true;
             break;
 
@@ -793,6 +793,14 @@ void AudioEngine::onPress(int playerIdx, int buttonIdx, bool isDualMode) {
     }
 
     int64_t nowNs = steadyNowNs();
+    // 22 ms debounce prevents GD/input double-triggers on the same tap
+    // while still allowing up to ~45 CPS genuine spam without dropping hits.
+    constexpr int64_t kMinPressIntervalNs = 22'000'000LL;
+    if (m_lastAcceptedPressNs > 0 && (nowNs - m_lastAcceptedPressNs) < kMinPressIntervalNs) {
+        return;
+    }
+
+    m_lastAcceptedPressNs = nowNs;
     m_buttonDown[playerIdx][buttonIdx] = true;
     m_pressStartNs[playerIdx][buttonIdx] = nowNs;
 
@@ -859,6 +867,7 @@ void AudioEngine::resetInputState() {
         ts.fill(0);
     }
     m_cpsTracker.reset();
+    m_lastAcceptedPressNs = 0;
 }
 
 } // namespace rce

@@ -34,7 +34,7 @@ struct AcousticParams {
     bool releasesEnabled = true;
     RealismPreset preset = RealismPreset::NaturalDesk;
     float masterVolume = 1.10f;        // 0.0 - 2.0 (linear gain)
-    float releaseVolumeRatio = 0.72f;  // 0.0 - 1.5
+    float releaseVolumeRatio = 0.42f;  // 0.0 - 1.5 (subtle lift, never a double-click)
 
     // Background Depth Macro (0.0 = close, 1.0 = far behind music)
     float backgroundDepth = 0.38f;     // 0.0 - 1.0
@@ -207,6 +207,7 @@ private:
     size_t m_voiceCursor = 0;
 
     CpsTracker m_cpsTracker;
+    int64_t m_lastAcceptedPressNs = 0;
     std::array<std::array<bool, kMaxButtons>, kMaxPlayers> m_buttonDown{};
     std::array<std::array<int64_t, kMaxButtons>, kMaxPlayers> m_pressStartNs{};
 
