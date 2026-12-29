@@ -68,10 +68,13 @@ protected:
     bool init();
 
 private:
-    enum class Tab {
+    static constexpr size_t kTabCount = 4;
+
+    enum class Tab : size_t {
         Engine = 0,
-        Humanize = 1,
-        MicDsp = 2
+        DepthEq = 1,
+        RoomGlue = 2,
+        Humanize = 3
     };
 
     struct SliderBinding {
@@ -96,48 +99,53 @@ private:
     void switchTab(Tab tab);
 
     void addSliderRow(
-        cocos2d::CCNode* parent,
+        size_t tabIdx,
         float y,
         char const* label,
         char const* settingKey,
         float minVal,
         float maxVal,
         float step,
+        bool marksCustom,
         std::function<std::string(float)> formatter
     );
     void addToggleRow(
-        cocos2d::CCNode* parent,
+        size_t tabIdx,
         float y,
         char const* label,
-        char const* settingKey
+        char const* settingKey,
+        bool marksCustom
     );
     void addRowDivider(cocos2d::CCNode* parent, float y);
 
     void refreshAllControlsFromSettings();
     void refreshStatusText();
+    void refreshPackSelectorLabel();
+    void refreshPresetSelectorLabel();
     void updateToggleVisual(ToggleBinding const& binding, bool on);
+    void markPresetCustomIfNeeded();
 
     void onReloadPack(cocos2d::CCObject*);
     void onAutoTunePack(cocos2d::CCObject*);
     void onTestClick(cocos2d::CCObject*);
     void onSwitchPack(int delta);
-    void refreshPackSelectorLabel();
+    void onSwitchPreset(int delta);
 
     cocos2d::CCLabelBMFont* m_statusLabel = nullptr;
     cocos2d::CCLabelBMFont* m_packPathLabel = nullptr;
     cocos2d::CCLabelBMFont* m_activePackLabel = nullptr;
+    cocos2d::CCLabelBMFont* m_activePresetLabel = nullptr;
 
     Tab m_activeTab = Tab::Engine;
-    std::array<cocos2d::CCNode*, 3> m_tabContainers{};
-    std::array<cocos2d::CCLabelBMFont*, 3> m_tabLabels{};
-    std::array<cocos2d::CCLayerColor*, 3> m_tabUnderlines{};
+    std::array<cocos2d::CCNode*, kTabCount> m_tabContainers{};
+    std::array<cocos2d::CCMenu*, kTabCount> m_contentMenus{};
+    std::array<cocos2d::CCLabelBMFont*, kTabCount> m_tabLabels{};
+    std::array<cocos2d::CCLayerColor*, kTabCount> m_tabUnderlines{};
 
     std::vector<SliderBinding> m_sliders;
     std::vector<ToggleBinding> m_toggles;
-    cocos2d::CCMenu* m_contentMenus[3] = {nullptr, nullptr, nullptr};
 };
 
-// Creates a restrained matte-graphite button sprite for PauseLayer.
 cocos2d::CCNode* createMinimalPauseIcon();
 
 } // namespace rce

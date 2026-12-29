@@ -11,14 +11,11 @@ using namespace geode::prelude;
 
 namespace {
 
-bool isPlayableInputContext(PlayerObject* player, PlayLayer*& outPlayLayer) {
+bool isPlayableInputContext(PlayerObject* player, PlayLayer*& outPlayLayer, bool& outIsDual) {
     outPlayLayer = PlayLayer::get();
-    if (!outPlayLayer) {
-        return false;
-    }
-    if (player->m_gameLayer != outPlayLayer) {
-        return false;
-    }
+    outIsDual = false;
+    if (!outPlayLayer) return false;
+    if (player->m_gameLayer != outPlayLayer) return false;
     if (rce::AudioEngine::get().isInPauseMenu() ||
         rce::AudioEngine::get().isInResetOrDestroy()) {
         return false;
@@ -28,12 +25,11 @@ bool isPlayableInputContext(PlayerObject* player, PlayLayer*& outPlayLayer) {
         outPlayLayer->m_levelEndAnimationStarted) {
         return false;
     }
-    if (player->m_isDead) {
-        return false;
-    }
-    // Avoid double-triggering in standard dual mode where GD mirrors input to P2.
+    if (player->m_isDead) return false;
+
     bool twoPlayer = outPlayLayer->m_levelSettings &&
                      outPlayLayer->m_levelSettings->m_twoPlayerMode;
+    outIsDual = twoPlayer;
     if (player->m_isSecondPlayer && !twoPlayer) {
         return false;
     }
@@ -46,27 +42,34 @@ void registerSettingListeners() {
 
     auto syncBool = [](bool) { rce::AudioEngine::get().syncParamsFromSettings(); };
     auto syncDouble = [](double) { rce::AudioEngine::get().syncParamsFromSettings(); };
+    auto syncString = [](std::string_view) { rce::AudioEngine::get().syncParamsFromSettings(); };
+
+    listenForSettingChanges<std::string>("realism-preset", syncString);
 
     listenForSettingChanges<bool>("enabled", syncBool);
     listenForSettingChanges<bool>("releases-enabled", syncBool);
-    listenForSettingChanges<bool>("spam-dynamics", syncBool);
-    listenForSettingChanges<bool>("limiter-enabled", syncBool);
+    listenForSettingChanges<bool>("tuck-with-music", syncBool);
     listenForSettingChanges<bool>("glue-enabled", syncBool);
+    listenForSettingChanges<bool>("cps-scaling-enabled", syncBool);
+    listenForSettingChanges<bool>("hold-aware-release", syncBool);
+    listenForSettingChanges<bool>("dual-pan-separation", syncBool);
+    listenForSettingChanges<bool>("debug-acoustic-log", syncBool);
 
     listenForSettingChanges<double>("base-volume", syncDouble);
-    listenForSettingChanges<double>("release-volume-ratio", syncDouble);
-    listenForSettingChanges<double>("volume-variance", syncDouble);
-    listenForSettingChanges<double>("spam-volume-drop", syncDouble);
-    listenForSettingChanges<double>("spam-pitch-shift", syncDouble);
-    listenForSettingChanges<double>("accent-boost", syncDouble);
-    listenForSettingChanges<double>("pitch-variance", syncDouble);
-    listenForSettingChanges<double>("micro-timing-ms", syncDouble);
-    listenForSettingChanges<double>("micro-pan", syncDouble);
-    listenForSettingChanges<double>("mic-realism", syncDouble);
-    listenForSettingChanges<double>("highpass-hz", syncDouble);
+    listenForSettingChanges<double>("background-depth", syncDouble);
     listenForSettingChanges<double>("lowpass-hz", syncDouble);
-    listenForSettingChanges<double>("reverb-decay-ms", syncDouble);
+    listenForSettingChanges<double>("highpass-hz", syncDouble);
+    listenForSettingChanges<double>("desk-body-db", syncDouble);
+    listenForSettingChanges<double>("mid-scoop-db", syncDouble);
+    listenForSettingChanges<double>("room-reverb-mix", syncDouble);
+    listenForSettingChanges<double>("reverb-decay-s", syncDouble);
     listenForSettingChanges<double>("glue-amount", syncDouble);
+    listenForSettingChanges<double>("mic-warmth", syncDouble);
+    listenForSettingChanges<double>("stereo-mic-offset", syncDouble);
+    listenForSettingChanges<double>("humanization", syncDouble);
+    listenForSettingChanges<double>("cps-scaling-strength", syncDouble);
+    listenForSettingChanges<double>("release-volume-ratio", syncDouble);
+    listenForSettingChanges<double>("micro-timing-ms", syncDouble);
 
     ButtonSettingPressedEventV3(mod, "open-studio").listen([](std::string_view) {
         if (auto* popup = rce::SettingsPopup::create()) {
@@ -90,7 +93,8 @@ class $modify(RCPlayerObject, PlayerObject) {
         bool result = PlayerObject::pushButton(button);
 
         PlayLayer* playLayer = nullptr;
-        if (!isPlayableInputContext(this, playLayer)) {
+        bool isDual = false;
+        if (!isPlayableInputContext(this, playLayer, isDual)) {
             return result;
         }
 
@@ -102,7 +106,7 @@ class $modify(RCPlayerObject, PlayerObject) {
 
         int playerIdx = this->m_isSecondPlayer ? 1 : 0;
         int btnIdx = static_cast<int>(button);
-        engine.onPress(playerIdx, btnIdx);
+        engine.onPress(playerIdx, btnIdx, isDual);
         return result;
     }
 
@@ -110,13 +114,14 @@ class $modify(RCPlayerObject, PlayerObject) {
         bool result = PlayerObject::releaseButton(button);
 
         PlayLayer* playLayer = nullptr;
-        if (!isPlayableInputContext(this, playLayer)) {
+        bool isDual = false;
+        if (!isPlayableInputContext(this, playLayer, isDual)) {
             return result;
         }
 
         int playerIdx = this->m_isSecondPlayer ? 1 : 0;
         int btnIdx = static_cast<int>(button);
-        rce::AudioEngine::get().onRelease(playerIdx, btnIdx);
+        rce::AudioEngine::get().onRelease(playerIdx, btnIdx, isDual);
         return result;
     }
 

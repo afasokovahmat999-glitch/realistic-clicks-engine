@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <filesystem>
 #include <random>
@@ -59,11 +60,17 @@ public:
 private:
     void refillAndShuffle();
     bool isInRecentHistory(size_t idx) const;
+    size_t recentHistoryAge(size_t idx) const;
+    void pushHistory(size_t idx);
+
+    static constexpr size_t kMaxHistory = 15;
 
     size_t m_count = 0;
     size_t m_cursor = 0;
     std::vector<size_t> m_bag;
-    std::vector<size_t> m_recentHistory;
+    std::array<size_t, kMaxHistory> m_recentHistory{};
+    size_t m_historyLen = 0;
+    size_t m_historyHead = 0; // points to next write slot (oldest when full)
     std::mt19937 m_rng;
 };
 

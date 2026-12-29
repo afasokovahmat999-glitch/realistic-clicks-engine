@@ -17,6 +17,11 @@ namespace rce {
 
 namespace {
 
+constexpr float kDeskBodyCenterHz = 225.0f;
+constexpr float kDeskBodyBandwidthOct = 1.20f;   // Q ~ 1.15
+constexpr float kAntiFatigueCenterHz = 3150.0f;
+constexpr float kAntiFatigueBandwidthOct = 0.95f; // Q ~ 1.49
+
 std::mt19937 makeAudioRng() {
     std::random_device rd;
     auto now = static_cast<uint64_t>(
@@ -31,13 +36,18 @@ std::mt19937 makeAudioRng() {
     return std::mt19937(seq);
 }
 
-float smoothstep01(float x) {
-    float t = std::clamp(x, 0.0f, 1.0f);
-    return t * t * (3.0f - 2.0f * t);
+int64_t steadyNowNs() noexcept {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()
+    ).count();
 }
 
-float lerpF(float a, float b, float t) {
+float lerpF(float a, float b, float t) noexcept {
     return a + (b - a) * std::clamp(t, 0.0f, 1.0f);
+}
+
+float dbToLinear(float db) noexcept {
+    return std::pow(10.0f, db / 20.0f);
 }
 
 void logFmodIfError(char const* what, FMOD_RESULT res) {
@@ -54,6 +64,228 @@ void releaseDsp(FMOD::DSP*& dsp) {
 }
 
 } // namespace
+
+// ---------------------------------------------------------------------------
+// CpsTracker (lock-free, zero heap allocation)
+// ---------------------------------------------------------------------------
+
+void CpsTracker::reset() noexcept {
+    m_timestamps.fill(0);
+    m_head = 0;
+    m_count = 0;
+}
+
+float CpsTracker::recordAndGetCps(int64_t nowNs) noexcept {
+    m_timestamps[m_head] = nowNs;
+    m_head = (m_head + 1) % kCapacity;
+    if (m_count < kCapacity) {
+        ++m_count;
+    }
+    return currentCps(nowNs);
+}
+
+float CpsTracker::currentCps(int64_t nowNs) const noexcept {
+    int64_t cutoff = nowNs - kWindowNs;
+    size_t hits = 0;
+    for (size_t i = 0; i < m_count; ++i) {
+        if (m_timestamps[i] >= cutoff) {
+            ++hits;
+        }
+    }
+    return static_cast<float>(hits);
+}
+
+// ---------------------------------------------------------------------------
+// Presets & Background Depth Macro
+// ---------------------------------------------------------------------------
+
+char const* AudioEngine::presetToString(RealismPreset preset) noexcept {
+    switch (preset) {
+        case RealismPreset::NaturalDesk:   return "Natural Desk (Background)";
+        case RealismPreset::FarBackground: return "Far Background (Muffled Video)";
+        case RealismPreset::CloseStudio:   return "Close Studio Mic";
+        case RealismPreset::QuietNight:    return "Quiet Laptop / Night Room";
+        case RealismPreset::Custom:        return "Custom";
+    }
+    return "Natural Desk (Background)";
+}
+
+RealismPreset AudioEngine::presetFromString(std::string_view name) noexcept {
+    if (name == "Far Background (Muffled Video)") return RealismPreset::FarBackground;
+    if (name == "Close Studio Mic")               return RealismPreset::CloseStudio;
+    if (name == "Quiet Laptop / Night Room")      return RealismPreset::QuietNight;
+    if (name == "Custom")                         return RealismPreset::Custom;
+    return RealismPreset::NaturalDesk;
+}
+
+AcousticParams AudioEngine::makePresetDefaults(RealismPreset preset) noexcept {
+    AcousticParams p;
+    p.preset = preset;
+    p.enabled = true;
+    p.releasesEnabled = true;
+    p.glueEnabled = true;
+    p.cpsScalingEnabled = true;
+    p.holdAwareRelease = true;
+    p.dualPanSeparation = true;
+    p.microTimingMs = 0.0f;
+    p.debugAcousticLog = false;
+
+    switch (preset) {
+        case RealismPreset::NaturalDesk:
+            p.masterVolume = 1.10f;
+            p.backgroundDepth = 0.38f;
+            p.lowpassHz = 5400.0f;
+            p.highpassHz = 90.0f;
+            p.deskBodyDb = 1.6f;
+            p.midScoopDb = -2.4f;
+            p.micWarmth = 0.25f;
+            p.roomReverbMix = 0.14f;
+            p.reverbDecaySec = 0.28f;
+            p.glueAmount = 0.55f;
+            p.stereoMicOffset = 0.04f;
+            p.humanization = 0.65f;
+            p.cpsScalingStrength = 0.65f;
+            p.releaseVolumeRatio = 0.72f;
+            p.tuckWithMusic = true;
+            break;
+
+        case RealismPreset::FarBackground:
+            p.masterVolume = 0.95f;
+            p.backgroundDepth = 0.78f;
+            p.lowpassHz = 3900.0f;
+            p.highpassHz = 100.0f;
+            p.deskBodyDb = 1.2f;
+            p.midScoopDb = -3.2f;
+            p.micWarmth = 0.35f;
+            p.roomReverbMix = 0.20f;
+            p.reverbDecaySec = 0.38f;
+            p.glueAmount = 0.72f;
+            p.stereoMicOffset = 0.06f;
+            p.humanization = 0.70f;
+            p.cpsScalingStrength = 0.75f;
+            p.releaseVolumeRatio = 0.62f;
+            p.tuckWithMusic = true;
+            break;
+
+        case RealismPreset::CloseStudio:
+            p.masterVolume = 1.15f;
+            p.backgroundDepth = 0.10f;
+            p.lowpassHz = 11000.0f;
+            p.highpassHz = 78.0f;
+            p.deskBodyDb = 1.0f;
+            p.midScoopDb = -1.5f;
+            p.micWarmth = 0.15f;
+            p.roomReverbMix = 0.06f;
+            p.reverbDecaySec = 0.19f;
+            p.glueAmount = 0.35f;
+            p.stereoMicOffset = 0.00f;
+            p.humanization = 0.55f;
+            p.cpsScalingStrength = 0.50f;
+            p.releaseVolumeRatio = 0.85f;
+            p.tuckWithMusic = false;
+            break;
+
+        case RealismPreset::QuietNight:
+            p.masterVolume = 0.85f;
+            p.backgroundDepth = 0.55f;
+            p.lowpassHz = 4600.0f;
+            p.highpassHz = 105.0f;
+            p.deskBodyDb = 0.8f;
+            p.midScoopDb = -3.5f;
+            p.micWarmth = 0.20f;
+            p.roomReverbMix = 0.12f;
+            p.reverbDecaySec = 0.24f;
+            p.glueAmount = 0.50f;
+            p.stereoMicOffset = -0.03f;
+            p.humanization = 0.60f;
+            p.cpsScalingStrength = 0.70f;
+            p.releaseVolumeRatio = 0.50f;
+            p.tuckWithMusic = true;
+            break;
+
+        case RealismPreset::Custom:
+            break;
+    }
+    return p;
+}
+
+void AudioEngine::applyPresetToModSettings(RealismPreset preset) {
+    auto* mod = Mod::get();
+    if (!mod) return;
+
+    mod->setSettingValue<std::string>("realism-preset", presetToString(preset));
+    if (preset == RealismPreset::Custom) {
+        return;
+    }
+
+    AcousticParams p = makePresetDefaults(preset);
+    mod->setSettingValue<double>("base-volume", static_cast<double>(p.masterVolume));
+    mod->setSettingValue<double>("background-depth", static_cast<double>(p.backgroundDepth * 100.0f));
+    mod->setSettingValue<double>("lowpass-hz", static_cast<double>(p.lowpassHz));
+    mod->setSettingValue<double>("highpass-hz", static_cast<double>(p.highpassHz));
+    mod->setSettingValue<double>("desk-body-db", static_cast<double>(p.deskBodyDb));
+    mod->setSettingValue<double>("mid-scoop-db", static_cast<double>(p.midScoopDb));
+    mod->setSettingValue<double>("mic-warmth", static_cast<double>(p.micWarmth * 100.0f));
+    mod->setSettingValue<double>("room-reverb-mix", static_cast<double>(p.roomReverbMix * 100.0f));
+    mod->setSettingValue<double>("reverb-decay-s", static_cast<double>(p.reverbDecaySec));
+    mod->setSettingValue<bool>("glue-enabled", p.glueEnabled);
+    mod->setSettingValue<double>("glue-amount", static_cast<double>(p.glueAmount * 100.0f));
+    mod->setSettingValue<double>("stereo-mic-offset", static_cast<double>(p.stereoMicOffset));
+    mod->setSettingValue<double>("humanization", static_cast<double>(p.humanization * 100.0f));
+    mod->setSettingValue<bool>("cps-scaling-enabled", p.cpsScalingEnabled);
+    mod->setSettingValue<double>("cps-scaling-strength", static_cast<double>(p.cpsScalingStrength * 100.0f));
+    mod->setSettingValue<double>("release-volume-ratio", static_cast<double>(p.releaseVolumeRatio));
+    mod->setSettingValue<bool>("hold-aware-release", p.holdAwareRelease);
+    mod->setSettingValue<bool>("tuck-with-music", p.tuckWithMusic);
+}
+
+AudioEngine::EffectiveDsp AudioEngine::computeEffectiveDsp(AcousticParams const& p) noexcept {
+    EffectiveDsp e;
+    float const d = std::clamp(p.backgroundDepth, 0.0f, 1.0f);
+
+    // Stage 1: Sub-rumble HPF + subtle wooden-desk body resonance.
+    e.highpassHz = std::clamp(p.highpassHz, 20.0f, 220.0f);
+    e.deskBodyDb = std::clamp(p.deskBodyDb, 0.0f, 4.0f);
+
+    // Stage 2: Anti-fatigue spectral carving (2.5-4.0 kHz dip).
+    e.midScoopDb = std::clamp(p.midScoopDb, -6.0f, 0.0f);
+
+    // Stage 3: Behind-the-audio air absorption & off-axis roll-off.
+    // At d=0%, exact manual lowpassHz is respected; increasing d pulls highs
+    // smoothly downward toward 2.6 kHz so clicks fall behind the music.
+    float farTargetLpf = std::min(p.lowpassHz, 2600.0f);
+    e.lowpassHz = std::clamp(lerpF(p.lowpassHz, farTargetLpf, d * 0.72f), 1800.0f, 22000.0f);
+
+    // Stage 4: Subtle mic preamp/ADC soft saturation (capped safely at 0.12).
+    e.distortionLevel = std::clamp(p.micWarmth * 0.12f, 0.0f, 0.12f);
+
+    // Stage 5: Small bedroom/desk acoustics.
+    float effWetMix = std::clamp(p.roomReverbMix + 0.14f * d, 0.0f, 1.0f);
+    // Perceptual mapping: 0% bypassed, 6% ~ -29 dB, 14% ~ -24 dB, 20% ~ -21 dB, 100% = -10 dB.
+    e.reverbWetDb = lerpF(-38.0f, -10.0f, std::pow(effWetMix, 0.65f));
+    e.reverbDecayMs = std::clamp((p.reverbDecaySec + 0.08f * d) * 1000.0f, 150.0f, 650.0f);
+    e.reverbEarlyDelayMs = lerpF(6.0f, 18.0f, d);
+    e.reverbHighCutHz = lerpF(3500.0f, 2200.0f, d);
+
+    // Distance attenuation: pushes the click layer smoothly further back.
+    float distDb = -5.5f * d;
+    e.distanceGainLinear = dbToLinear(distDb);
+
+    // Stage 7: Glue Compressor (clicks + releases + room fusion) & safety limiter.
+    float effGlue = std::clamp(p.glueAmount + 0.25f * d, 0.0f, 1.0f);
+    e.glueThresholdDb = lerpF(-10.0f, -22.0f, effGlue);
+    e.glueRatio = lerpF(1.8f, 3.6f, effGlue);
+    e.glueAttackMs = lerpF(16.0f, 8.0f, effGlue);
+    e.glueReleaseMs = lerpF(130.0f, 70.0f, effGlue);
+    e.glueMakeupDb = lerpF(0.0f, 2.4f, effGlue);
+    e.limiterCeilingDb = -0.8f;
+
+    return e;
+}
+
+// ---------------------------------------------------------------------------
+// AudioEngine lifecycle
+// ---------------------------------------------------------------------------
 
 AudioEngine& AudioEngine::get() {
     static AudioEngine instance;
@@ -81,34 +313,34 @@ bool AudioEngine::init() {
     }
 
     if (m_initialized) {
+        stopTrackedVoices();
         releaseDspChain();
         m_packManager.clear();
-        if (m_channelGroup) {
-            m_channelGroup->release();
-            m_channelGroup = nullptr;
+        if (m_clickBus) {
+            m_clickBus->release();
+            m_clickBus = nullptr;
         }
         m_initialized = false;
     }
 
     m_system = fmodEngine->m_system;
-    FMOD_RESULT res = m_system->createChannelGroup("RealisticClicksGroup", &m_channelGroup);
-    if (res != FMOD_OK || !m_channelGroup) {
-        logFmodIfError("createChannelGroup", res);
+    FMOD_RESULT res = m_system->createChannelGroup("RealisticClickBus", &m_clickBus);
+    if (res != FMOD_OK || !m_clickBus) {
+        logFmodIfError("createChannelGroup(RealisticClickBus)", res);
         m_system = nullptr;
         return false;
     }
 
-    // Attach to master group directly so custom clicks stay audible and
-    // consistent even when vanilla GD SFX volume is lowered or muted.
-    m_masterGroup = nullptr;
-    if (m_system->getMasterChannelGroup(&m_masterGroup) == FMOD_OK && m_masterGroup) {
-        logFmodIfError("master->addGroup", m_masterGroup->addGroup(m_channelGroup, true, nullptr));
+    // Route ONLY click & release voices into RealisticClickBus.
+    // Never attach DSPs to or mutate GD's master/music/SFX channels.
+    FMOD::ChannelGroup* masterGroup = nullptr;
+    if (m_system->getMasterChannelGroup(&masterGroup) == FMOD_OK && masterGroup) {
+        logFmodIfError("master->addGroup(RealisticClickBus)", masterGroup->addGroup(m_clickBus, true, nullptr));
     }
 
     initDspChain();
     m_initialized = true;
 
-    // Unlock not required for reading settings, but keep state consistent.
     m_packManager.ensureDirectories();
     m_packManager.reload(m_system);
 
@@ -117,27 +349,29 @@ bool AudioEngine::init() {
 
 void AudioEngine::shutdown() {
     std::lock_guard<std::mutex> lock(m_mutex);
-    if (m_channelGroup) {
-        m_channelGroup->stop();
+    stopTrackedVoices();
+    if (m_clickBus) {
+        m_clickBus->stop();
     }
     m_packManager.clear();
     releaseDspChain();
-    if (m_channelGroup) {
-        m_channelGroup->release();
-        m_channelGroup = nullptr;
+    if (m_clickBus) {
+        m_clickBus->release();
+        m_clickBus = nullptr;
     }
     m_system = nullptr;
     m_initialized = false;
 }
 
 bool AudioEngine::initDspChain() {
-    if (!m_system || !m_channelGroup) {
+    if (!m_system || !m_clickBus) {
         return false;
     }
 
     // FMOD signal flow enters at TAIL and exits at HEAD.
-    // Adding each unit at FMOD_CHANNELCONTROL_DSP_HEAD in sequence builds:
-    //   Input -> Highpass -> Lowpass -> SFXReverb -> Compressor -> Limiter -> Output
+    // Adding each DSP at FMOD_CHANNELCONTROL_DSP_HEAD in order builds:
+    //   Voices -> [1a HPF] -> [1b DeskEQ] -> [2 MidScoop] -> [3 LPF]
+    //          -> [4 Warmth] -> [5 RoomReverb] -> [7a GlueComp] -> [7b Limiter] -> Out
     auto attachDsp = [this](FMOD_DSP_TYPE type, char const* label, FMOD::DSP*& outDsp) {
         FMOD::DSP* dsp = nullptr;
         FMOD_RESULT r = m_system->createDSPByType(type, &dsp);
@@ -145,44 +379,23 @@ bool AudioEngine::initDspChain() {
             logFmodIfError(label, r);
             return;
         }
-        r = m_channelGroup->addDSP(FMOD_CHANNELCONTROL_DSP_HEAD, dsp);
+        r = m_clickBus->addDSP(FMOD_CHANNELCONTROL_DSP_HEAD, dsp);
         if (r != FMOD_OK) {
-            logFmodIfError("addDSP", r);
+            logFmodIfError("RealisticClickBus->addDSP", r);
             dsp->release();
             return;
         }
         outDsp = dsp;
     };
 
-    attachDsp(FMOD_DSP_TYPE_HIGHPASS, "create Highpass DSP", m_highpassDsp);
-    attachDsp(FMOD_DSP_TYPE_LOWPASS, "create Lowpass DSP", m_lowpassDsp);
-    attachDsp(FMOD_DSP_TYPE_SFXREVERB, "create SFXReverb DSP", m_reverbDsp);
-    attachDsp(FMOD_DSP_TYPE_COMPRESSOR, "create Compressor DSP", m_compressorDsp);
-    attachDsp(FMOD_DSP_TYPE_LIMITER, "create Limiter DSP", m_limiterDsp);
-
-    // Shared master glue bus (music + clicks together):
-    //   Master -> Glue Reverb -> Glue Compressor -> Glue Limiter -> Speakers
-    if (m_masterGroup) {
-        auto attachMasterDsp = [this](FMOD_DSP_TYPE type, char const* label, FMOD::DSP*& outDsp) {
-            FMOD::DSP* dsp = nullptr;
-            FMOD_RESULT r = m_system->createDSPByType(type, &dsp);
-            if (r != FMOD_OK || !dsp) {
-                logFmodIfError(label, r);
-                return;
-            }
-            r = m_masterGroup->addDSP(FMOD_CHANNELCONTROL_DSP_HEAD, dsp);
-            if (r != FMOD_OK) {
-                logFmodIfError("master addDSP", r);
-                dsp->release();
-                return;
-            }
-            outDsp = dsp;
-        };
-
-        attachMasterDsp(FMOD_DSP_TYPE_SFXREVERB, "create Glue Reverb DSP", m_glueReverbDsp);
-        attachMasterDsp(FMOD_DSP_TYPE_COMPRESSOR, "create Glue Compressor DSP", m_glueCompDsp);
-        attachMasterDsp(FMOD_DSP_TYPE_LIMITER, "create Glue Limiter DSP", m_glueLimiterDsp);
-    }
+    attachDsp(FMOD_DSP_TYPE_HIGHPASS,   "create Highpass DSP",    m_highpassDsp);
+    attachDsp(FMOD_DSP_TYPE_PARAMEQ,    "create Desk Body EQ DSP", m_deskEqDsp);
+    attachDsp(FMOD_DSP_TYPE_PARAMEQ,    "create Mid Scoop EQ DSP", m_scoopEqDsp);
+    attachDsp(FMOD_DSP_TYPE_LOWPASS,    "create Lowpass DSP",      m_lowpassDsp);
+    attachDsp(FMOD_DSP_TYPE_DISTORTION, "create Mic Warmth DSP",   m_warmthDsp);
+    attachDsp(FMOD_DSP_TYPE_SFXREVERB,  "create Bedroom Reverb",   m_reverbDsp);
+    attachDsp(FMOD_DSP_TYPE_COMPRESSOR, "create Glue Compressor",  m_glueCompDsp);
+    attachDsp(FMOD_DSP_TYPE_LIMITER,    "create Safety Limiter",   m_limiterDsp);
 
     return true;
 }
@@ -190,62 +403,98 @@ bool AudioEngine::initDspChain() {
 void AudioEngine::releaseDspChain() {
     auto detachAndRelease = [this](FMOD::DSP*& dsp) {
         if (!dsp) return;
-        if (m_channelGroup) {
-            m_channelGroup->removeDSP(dsp);
+        if (m_clickBus) {
+            m_clickBus->removeDSP(dsp);
         }
         releaseDsp(dsp);
     };
 
     detachAndRelease(m_limiterDsp);
-    detachAndRelease(m_compressorDsp);
+    detachAndRelease(m_glueCompDsp);
     detachAndRelease(m_reverbDsp);
+    detachAndRelease(m_warmthDsp);
     detachAndRelease(m_lowpassDsp);
+    detachAndRelease(m_scoopEqDsp);
+    detachAndRelease(m_deskEqDsp);
     detachAndRelease(m_highpassDsp);
+}
 
-    auto detachMasterAndRelease = [this](FMOD::DSP*& dsp) {
-        if (!dsp) return;
-        if (m_masterGroup) {
-            m_masterGroup->removeDSP(dsp);
+void AudioEngine::stopTrackedVoices() {
+    for (auto*& ch : m_voices) {
+        if (ch) {
+            bool playing = false;
+            if (ch->isPlaying(&playing) == FMOD_OK && playing) {
+                ch->stop();
+            }
+            ch = nullptr;
         }
-        releaseDsp(dsp);
-    };
+    }
+    m_voiceCursor = 0;
+}
 
-    detachMasterAndRelease(m_glueLimiterDsp);
-    detachMasterAndRelease(m_glueCompDsp);
-    detachMasterAndRelease(m_glueReverbDsp);
-    m_masterGroup = nullptr;
+void AudioEngine::trackVoice(FMOD::Channel* channel) {
+    if (!channel) return;
+    FMOD::Channel*& slot = m_voices[m_voiceCursor];
+    if (slot) {
+        bool playing = false;
+        if (slot->isPlaying(&playing) == FMOD_OK && playing) {
+            // Smooth voice stealing when 24+ clicks overlap simultaneously.
+            slot->setVolume(0.0f);
+            slot->stop();
+        }
+    }
+    slot = channel;
+    m_voiceCursor = (m_voiceCursor + 1) % kMaxVoices;
 }
 
 void AudioEngine::syncParamsFromSettings() {
     auto* mod = Mod::get();
-    if (!mod) {
-        return;
+    if (!mod) return;
+
+    std::string presetName = mod->getSettingValue<std::string>("realism-preset");
+    RealismPreset preset = presetFromString(presetName);
+
+    AcousticParams p;
+    if (preset == RealismPreset::Custom) {
+        p.preset = RealismPreset::Custom;
+        p.masterVolume = std::clamp(static_cast<float>(mod->getSettingValue<double>("base-volume")), 0.0f, 2.0f);
+        p.backgroundDepth = std::clamp(static_cast<float>(mod->getSettingValue<double>("background-depth")) * 0.01f, 0.0f, 1.0f);
+        p.lowpassHz = std::clamp(static_cast<float>(mod->getSettingValue<double>("lowpass-hz")), 1800.0f, 22000.0f);
+        p.highpassHz = std::clamp(static_cast<float>(mod->getSettingValue<double>("highpass-hz")), 20.0f, 220.0f);
+        p.deskBodyDb = std::clamp(static_cast<float>(mod->getSettingValue<double>("desk-body-db")), 0.0f, 4.0f);
+        p.midScoopDb = std::clamp(static_cast<float>(mod->getSettingValue<double>("mid-scoop-db")), -6.0f, 0.0f);
+        p.micWarmth = std::clamp(static_cast<float>(mod->getSettingValue<double>("mic-warmth")) * 0.01f, 0.0f, 1.0f);
+        p.roomReverbMix = std::clamp(static_cast<float>(mod->getSettingValue<double>("room-reverb-mix")) * 0.01f, 0.0f, 1.0f);
+        p.reverbDecaySec = std::clamp(static_cast<float>(mod->getSettingValue<double>("reverb-decay-s")), 0.15f, 0.60f);
+        p.glueEnabled = mod->getSettingValue<bool>("glue-enabled");
+        p.glueAmount = std::clamp(static_cast<float>(mod->getSettingValue<double>("glue-amount")) * 0.01f, 0.0f, 1.0f);
+        p.stereoMicOffset = std::clamp(static_cast<float>(mod->getSettingValue<double>("stereo-mic-offset")), -1.0f, 1.0f);
+        p.humanization = std::clamp(static_cast<float>(mod->getSettingValue<double>("humanization")) * 0.01f, 0.0f, 1.0f);
+        p.cpsScalingEnabled = mod->getSettingValue<bool>("cps-scaling-enabled");
+        p.cpsScalingStrength = std::clamp(static_cast<float>(mod->getSettingValue<double>("cps-scaling-strength")) * 0.01f, 0.0f, 1.0f);
+        p.releaseVolumeRatio = std::clamp(static_cast<float>(mod->getSettingValue<double>("release-volume-ratio")), 0.0f, 1.5f);
+        p.holdAwareRelease = mod->getSettingValue<bool>("hold-aware-release");
+        p.tuckWithMusic = mod->getSettingValue<bool>("tuck-with-music");
+    } else {
+        p = makePresetDefaults(preset);
     }
 
-    EngineParams p;
+    // Always read live global overrides.
     p.enabled = mod->getSettingValue<bool>("enabled");
     p.releasesEnabled = mod->getSettingValue<bool>("releases-enabled");
-    p.baseVolume = std::clamp(static_cast<float>(mod->getSettingValue<double>("base-volume")), 0.0f, 2.0f);
-    p.releaseVolumeRatio = std::clamp(static_cast<float>(mod->getSettingValue<double>("release-volume-ratio")), 0.2f, 1.2f);
-    p.volumeVariance = std::clamp(static_cast<float>(mod->getSettingValue<double>("volume-variance")) * 0.01f, 0.0f, 0.40f);
-    p.spamDynamics = mod->getSettingValue<bool>("spam-dynamics");
-    p.spamVolumeDrop = std::clamp(static_cast<float>(mod->getSettingValue<double>("spam-volume-drop")) * 0.01f, 0.0f, 0.20f);
-    p.spamPitchShift = std::clamp(static_cast<float>(mod->getSettingValue<double>("spam-pitch-shift")) * 0.01f, 0.0f, 0.05f);
-    p.accentBoost = std::clamp(static_cast<float>(mod->getSettingValue<double>("accent-boost")) * 0.01f, 0.0f, 0.15f);
-    p.pitchVariance = std::clamp(static_cast<float>(mod->getSettingValue<double>("pitch-variance")) * 0.01f, 0.0f, 0.12f);
-    p.microTimingMs = std::clamp(static_cast<float>(mod->getSettingValue<double>("micro-timing-ms")), 0.0f, 4.0f);
-    p.microPan = std::clamp(static_cast<float>(mod->getSettingValue<double>("micro-pan")), 0.0f, 0.08f);
-    p.micRealism = std::clamp(static_cast<float>(mod->getSettingValue<double>("mic-realism")) * 0.01f, 0.0f, 1.0f);
-    p.highpassHz = std::clamp(static_cast<float>(mod->getSettingValue<double>("highpass-hz")), 20.0f, 220.0f);
-    p.lowpassHz = std::clamp(static_cast<float>(mod->getSettingValue<double>("lowpass-hz")), 8000.0f, 22000.0f);
-    p.reverbDecayMs = std::clamp(static_cast<float>(mod->getSettingValue<double>("reverb-decay-ms")), 100.0f, 600.0f);
-    p.limiterEnabled = mod->getSettingValue<bool>("limiter-enabled");
-    p.glueEnabled = mod->getSettingValue<bool>("glue-enabled");
-    p.glueAmount = std::clamp(static_cast<float>(mod->getSettingValue<double>("glue-amount")) * 0.01f, 0.0f, 1.0f);
+    p.dualPanSeparation = mod->getSettingValue<bool>("dual-pan-separation");
+    p.microTimingMs = std::clamp(static_cast<float>(mod->getSettingValue<double>("micro-timing-ms")), 0.0f, 3.0f);
+    p.debugAcousticLog = mod->getSettingValue<bool>("debug-acoustic-log");
+
+    // In preset mode, still respect user's master volume & background depth adjustments.
+    if (preset != RealismPreset::Custom) {
+        p.masterVolume = std::clamp(static_cast<float>(mod->getSettingValue<double>("base-volume")), 0.0f, 2.0f);
+    }
 
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_params = p;
+        m_effectiveDsp = computeEffectiveDsp(p);
     }
 
     applyDspSettings();
@@ -253,125 +502,125 @@ void AudioEngine::syncParamsFromSettings() {
 
 void AudioEngine::applyDspSettings() {
     std::lock_guard<std::mutex> lock(m_mutex);
-    if (!m_initialized) {
-        return;
-    }
+    if (!m_initialized) return;
 
-    float const amt = m_params.micRealism;
-    bool const micActive = amt > 0.01f;
+    EffectiveDsp const& e = m_effectiveDsp;
+    AcousticParams const& p = m_params;
 
-    // 1. Highpass: clears sub-bass rumble cleanly without thinning click body.
+    // Stage 1a: High-Pass Filter (removes sub-bass kick clashes).
     if (m_highpassDsp) {
-        m_highpassDsp->setBypass(!micActive);
-        if (micActive) {
-            float hpCutoff = lerpF(20.0f, m_params.highpassHz, amt);
-            m_highpassDsp->setParameterFloat(FMOD_DSP_HIGHPASS_CUTOFF, std::clamp(hpCutoff, 10.0f, 22000.0f));
+        bool hpOn = e.highpassHz > 22.0f;
+        m_highpassDsp->setBypass(!hpOn);
+        if (hpOn) {
+            m_highpassDsp->setParameterFloat(FMOD_DSP_HIGHPASS_CUTOFF, e.highpassHz);
             m_highpassDsp->setParameterFloat(FMOD_DSP_HIGHPASS_RESONANCE, 1.0f);
         }
     }
 
-    // 2. Lowpass: open, gentle grit smoothing — keeps full crisp transient.
+    // Stage 1b: Subtle Desk / Switch Housing Body Bump (~225 Hz).
+    if (m_deskEqDsp) {
+        bool bumpOn = e.deskBodyDb > 0.05f;
+        m_deskEqDsp->setBypass(!bumpOn);
+        if (bumpOn) {
+            m_deskEqDsp->setParameterFloat(FMOD_DSP_PARAMEQ_CENTER, kDeskBodyCenterHz);
+            m_deskEqDsp->setParameterFloat(FMOD_DSP_PARAMEQ_BANDWIDTH, kDeskBodyBandwidthOct);
+            m_deskEqDsp->setParameterFloat(FMOD_DSP_PARAMEQ_GAIN, e.deskBodyDb);
+        }
+    }
+
+    // Stage 2: Anti-Fatigue Spectral Scoop (~3150 Hz so music leads stay unobstructed).
+    if (m_scoopEqDsp) {
+        bool scoopOn = e.midScoopDb < -0.05f;
+        m_scoopEqDsp->setBypass(!scoopOn);
+        if (scoopOn) {
+            m_scoopEqDsp->setParameterFloat(FMOD_DSP_PARAMEQ_CENTER, kAntiFatigueCenterHz);
+            m_scoopEqDsp->setParameterFloat(FMOD_DSP_PARAMEQ_BANDWIDTH, kAntiFatigueBandwidthOct);
+            m_scoopEqDsp->setParameterFloat(FMOD_DSP_PARAMEQ_GAIN, e.midScoopDb);
+        }
+    }
+
+    // Stage 3: Behind-the-Audio Air Absorption Low-Pass (flat non-resonant roll-off).
     if (m_lowpassDsp) {
-        bool useLp = micActive && m_params.lowpassHz < 21950.0f;
-        m_lowpassDsp->setBypass(!useLp);
-        if (useLp) {
-            float lpCutoff = lerpF(22000.0f, m_params.lowpassHz, amt);
-            m_lowpassDsp->setParameterFloat(FMOD_DSP_LOWPASS_CUTOFF, std::clamp(lpCutoff, 8000.0f, 22000.0f));
+        bool lpOn = e.lowpassHz < 21900.0f;
+        m_lowpassDsp->setBypass(!lpOn);
+        if (lpOn) {
+            m_lowpassDsp->setParameterFloat(FMOD_DSP_LOWPASS_CUTOFF, e.lowpassHz);
             m_lowpassDsp->setParameterFloat(FMOD_DSP_LOWPASS_RESONANCE, 1.0f);
         }
     }
 
-    // 3. SFXReverb: short natural desk/room reflection, dry signal stays at 0 dB.
+    // Stage 4: Gentle Microphone Preamp / ADC Warmth.
+    if (m_warmthDsp) {
+        bool warmthOn = e.distortionLevel > 0.002f;
+        m_warmthDsp->setBypass(!warmthOn);
+        if (warmthOn) {
+            m_warmthDsp->setParameterFloat(FMOD_DSP_DISTORTION_LEVEL, e.distortionLevel);
+        }
+    }
+
+    // Stage 5: Small Treated Bedroom / Desk Early Reflections.
     if (m_reverbDsp) {
-        m_reverbDsp->setBypass(!micActive);
-        if (micActive) {
-            float decayMs = std::clamp(m_params.reverbDecayMs, 100.0f, 600.0f);
-            // Maps 0.01..1.0 cleanly toward -30..-16 dB (default 70% lands near -20 dB).
-            float wetDb = lerpF(-30.0f, -16.0f, amt);
-            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_DECAYTIME, decayMs);
-            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_EARLYDELAY, 10.0f);
-            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_LATEDELAY, 16.0f);
-            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_HFREFERENCE, 4500.0f);
-            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_HFDECAYRATIO, 60.0f);
-            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_DIFFUSION, 72.0f);
-            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_DENSITY, 78.0f);
-            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_LOWSHELFFREQUENCY, 250.0f);
-            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_LOWSHELFGAIN, -3.0f);
-            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_HIGHCUT, 7500.0f);
-            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_EARLYLATEMIX, 38.0f);
-            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_WETLEVEL, wetDb);
+        bool revOn = (p.roomReverbMix > 0.005f || p.backgroundDepth > 0.05f);
+        m_reverbDsp->setBypass(!revOn);
+        if (revOn) {
+            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_DECAYTIME, e.reverbDecayMs);
+            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_EARLYDELAY, e.reverbEarlyDelayMs);
+            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_LATEDELAY, 14.0f);
+            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_HFREFERENCE, 3600.0f);
+            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_HFDECAYRATIO, 52.0f);
+            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_DIFFUSION, 68.0f);
+            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_DENSITY, 76.0f);
+            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_LOWSHELFFREQUENCY, 260.0f);
+            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_LOWSHELFGAIN, -4.5f);
+            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_HIGHCUT, e.reverbHighCutHz);
+            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_EARLYLATEMIX, 32.0f);
+            m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_WETLEVEL, e.reverbWetDb);
             m_reverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_DRYLEVEL, 0.0f);
         }
     }
 
-    // 4. Gentle transient-preserving compressor glue when realism or boost is active.
-    if (m_compressorDsp) {
-        bool compActive = micActive || m_params.baseVolume > 1.05f;
-        m_compressorDsp->setBypass(!compActive);
-        if (compActive) {
-            float ratio = lerpF(1.6f, 3.2f, amt);
-            float threshold = lerpF(-4.0f, -10.0f, amt);
-            m_compressorDsp->setParameterFloat(FMOD_DSP_COMPRESSOR_THRESHOLD, threshold);
-            m_compressorDsp->setParameterFloat(FMOD_DSP_COMPRESSOR_RATIO, ratio);
-            m_compressorDsp->setParameterFloat(FMOD_DSP_COMPRESSOR_ATTACK, 8.0f);
-            m_compressorDsp->setParameterFloat(FMOD_DSP_COMPRESSOR_RELEASE, 55.0f);
-            m_compressorDsp->setParameterFloat(FMOD_DSP_COMPRESSOR_GAINMAKEUP, 0.0f);
-            m_compressorDsp->setParameterBool(FMOD_DSP_COMPRESSOR_LINKED, true);
-        }
-    }
-
-    // 5. Peak limiter: prevents digital clipping during >100% boost or fast spam overlap.
-    if (m_limiterDsp) {
-        m_limiterDsp->setBypass(!m_params.limiterEnabled);
-        if (m_params.limiterEnabled) {
-            m_limiterDsp->setParameterFloat(FMOD_DSP_LIMITER_RELEASETIME, 25.0f);
-            m_limiterDsp->setParameterFloat(FMOD_DSP_LIMITER_CEILING, -0.3f);
-            m_limiterDsp->setParameterFloat(FMOD_DSP_LIMITER_MAXIMIZERGAIN, 0.0f);
-            m_limiterDsp->setParameterFloat(FMOD_DSP_LIMITER_MODE, 1.0f); // Linked stereo channels
-        }
-    }
-
-    // 6. Shared Master Glue Bus (music + clicks together = one mic recording feel).
-    bool const glueActive = m_params.glueEnabled && m_params.glueAmount > 0.01f;
-    float const g = m_params.glueAmount;
-    if (m_glueReverbDsp) {
-        m_glueReverbDsp->setBypass(!glueActive);
-        if (glueActive) {
-            m_glueReverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_DECAYTIME, lerpF(180.0f, 320.0f, g));
-            m_glueReverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_EARLYDELAY, 9.0f);
-            m_glueReverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_LATEDELAY, 14.0f);
-            m_glueReverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_HFREFERENCE, 4200.0f);
-            m_glueReverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_HFDECAYRATIO, 58.0f);
-            m_glueReverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_DIFFUSION, 72.0f);
-            m_glueReverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_DENSITY, 78.0f);
-            m_glueReverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_LOWSHELFFREQUENCY, 260.0f);
-            m_glueReverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_LOWSHELFGAIN, -4.0f);
-            m_glueReverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_HIGHCUT, 7200.0f);
-            m_glueReverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_EARLYLATEMIX, 32.0f);
-            m_glueReverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_WETLEVEL, lerpF(-36.0f, -22.0f, g));
-            m_glueReverbDsp->setParameterFloat(FMOD_DSP_SFXREVERB_DRYLEVEL, 0.0f);
-        }
-    }
+    // Stage 7a: Glue Compressor (fuses clicks + releases + room reverb).
     if (m_glueCompDsp) {
-        m_glueCompDsp->setBypass(!glueActive);
-        if (glueActive) {
-            // Subtle AGC glue: clicks gently kiss the music down ~1-2 dB like a phone mic.
-            m_glueCompDsp->setParameterFloat(FMOD_DSP_COMPRESSOR_THRESHOLD, lerpF(-10.0f, -18.0f, g));
-            m_glueCompDsp->setParameterFloat(FMOD_DSP_COMPRESSOR_RATIO, lerpF(1.6f, 3.6f, g));
-            m_glueCompDsp->setParameterFloat(FMOD_DSP_COMPRESSOR_ATTACK, 6.0f);
-            m_glueCompDsp->setParameterFloat(FMOD_DSP_COMPRESSOR_RELEASE, 90.0f);
-            m_glueCompDsp->setParameterFloat(FMOD_DSP_COMPRESSOR_GAINMAKEUP, lerpF(0.0f, 1.5f, g));
+        m_glueCompDsp->setBypass(!p.glueEnabled);
+        if (p.glueEnabled) {
+            m_glueCompDsp->setParameterFloat(FMOD_DSP_COMPRESSOR_THRESHOLD, e.glueThresholdDb);
+            m_glueCompDsp->setParameterFloat(FMOD_DSP_COMPRESSOR_RATIO, e.glueRatio);
+            m_glueCompDsp->setParameterFloat(FMOD_DSP_COMPRESSOR_ATTACK, e.glueAttackMs);
+            m_glueCompDsp->setParameterFloat(FMOD_DSP_COMPRESSOR_RELEASE, e.glueReleaseMs);
+            m_glueCompDsp->setParameterFloat(FMOD_DSP_COMPRESSOR_GAINMAKEUP, e.glueMakeupDb);
             m_glueCompDsp->setParameterBool(FMOD_DSP_COMPRESSOR_LINKED, true);
         }
     }
-    if (m_glueLimiterDsp) {
-        m_glueLimiterDsp->setBypass(!glueActive);
-        if (glueActive) {
-            m_glueLimiterDsp->setParameterFloat(FMOD_DSP_LIMITER_RELEASETIME, 35.0f);
-            m_glueLimiterDsp->setParameterFloat(FMOD_DSP_LIMITER_CEILING, -0.3f);
-            m_glueLimiterDsp->setParameterFloat(FMOD_DSP_LIMITER_MAXIMIZERGAIN, 0.0f);
-            m_glueLimiterDsp->setParameterFloat(FMOD_DSP_LIMITER_MODE, 1.0f);
-        }
+
+    // Stage 7b: Safety Soft-Limiter (hard ceiling -0.8 dB).
+    if (m_limiterDsp) {
+        m_limiterDsp->setBypass(false);
+        m_limiterDsp->setParameterFloat(FMOD_DSP_LIMITER_RELEASETIME, 35.0f);
+        m_limiterDsp->setParameterFloat(FMOD_DSP_LIMITER_CEILING, e.limiterCeilingDb);
+        m_limiterDsp->setParameterFloat(FMOD_DSP_LIMITER_MAXIMIZERGAIN, 0.0f);
+        m_limiterDsp->setParameterFloat(FMOD_DSP_LIMITER_MODE, 1.0f); // Linked stereo
+    }
+
+    if (p.debugAcousticLog) {
+        log::info(
+            "[Acoustic] preset='{}' depth={:.0f}% | HP={:.0f}Hz desk={:+.1f}dB scoop={:+.1f}dB LP={:.0f}Hz warmth={:.3f} | rev={:.1f}dB/{:.0f}ms pre={:.1f}ms hiCut={:.0f}Hz | glue={} thr={:.1f}dB ratio={:.2f}:1 atk={:.0f}ms rel={:.0f}ms",
+            presetToString(p.preset),
+            p.backgroundDepth * 100.0f,
+            e.highpassHz,
+            e.deskBodyDb,
+            e.midScoopDb,
+            e.lowpassHz,
+            e.distortionLevel,
+            e.reverbWetDb,
+            e.reverbDecayMs,
+            e.reverbEarlyDelayMs,
+            e.reverbHighCutHz,
+            p.glueEnabled ? "ON" : "OFF",
+            e.glueThresholdDb,
+            e.glueRatio,
+            e.glueAttackMs,
+            e.glueReleaseMs
+        );
     }
 }
 
@@ -382,115 +631,122 @@ PackLoadStats AudioEngine::reloadPack() {
     }
 
     std::lock_guard<std::mutex> lock(m_mutex);
-    if (m_channelGroup) {
-        // Stop active overlapping voices right before releasing Sound objects.
-        m_channelGroup->stop();
+    stopTrackedVoices();
+    if (m_clickBus) {
+        m_clickBus->stop();
     }
     return m_packManager.reload(m_system);
 }
 
-EngineParams AudioEngine::params() const {
+AcousticParams AudioEngine::params() const {
     std::lock_guard<std::mutex> lock(m_mutex);
     return m_params;
 }
 
-float AudioEngine::sampleAsymmetricVolumeFactor(float variance) {
-    if (variance <= 0.0001f) {
+float AudioEngine::computeMusicTuckScale() const noexcept {
+    if (!m_params.tuckWithMusic) {
         return 1.0f;
     }
-
-    // Asymmetric effort distribution:
-    //   75% firm hits clustered near the top (e.g. 85-100% at max variance)
-    //   25% slightly softer secondary hits filling the lower tail.
-    std::uniform_real_distribution<float> dist01(0.0f, 1.0f);
-    float u = dist01(m_rng);
-    float r = dist01(m_rng);
-
-    float strongFloor = 1.0f - (0.375f * variance);
-    float softFloor = 1.0f - variance;
-
-    if (u < 0.75f) {
-        return lerpF(strongFloor, 1.0f, r);
+    auto* fmodEngine = FMODAudioEngine::sharedEngine();
+    if (!fmodEngine) {
+        return 1.0f;
     }
-    return lerpF(softFloor, strongFloor, r);
-}
-
-float AudioEngine::measureAndUpdateDtMs(bool isRelease) {
-    auto now = std::chrono::steady_clock::now();
-    float dtMs = 1000.0f;
-
-    if (isRelease) {
-        if (m_hasReleaseTime) {
-            dtMs = std::chrono::duration<float, std::milli>(now - m_lastReleaseTime).count();
-        }
-        m_lastReleaseTime = now;
-        m_hasReleaseTime = true;
-    } else {
-        if (m_hasPressTime) {
-            dtMs = std::chrono::duration<float, std::milli>(now - m_lastPressTime).count();
-        }
-        m_lastPressTime = now;
-        m_hasPressTime = true;
-    }
-
-    return std::max(0.0f, dtMs);
+    float musicVol = std::clamp(fmodEngine->m_musicVolume, 0.0f, 1.0f);
+    // Non-invasive tracking: 100% -> 1.00x (0 dB), 50% -> 0.84x (-1.5 dB),
+    // 20% -> 0.70x (-3.1 dB), 0% -> 0.45x (-6.9 dB).
+    return lerpF(0.45f, 1.0f, std::sqrt(musicVol));
 }
 
 void AudioEngine::playSample(
     LoadedSample const& sample,
     bool isRelease,
-    float dtMs,
-    bool applyDynamics
+    int playerIdx,
+    bool isDualMode,
+    float holdMs,
+    float liveCps,
+    bool applyPerformance
 ) {
-    if (!m_system || !m_channelGroup || !sample.sound) {
+    if (!m_system || !m_clickBus || !sample.sound) {
         return;
     }
 
     FMOD::Channel* channel = nullptr;
-    // Start paused so gain, pitch, pan, and micro-delay apply cleanly before frame 0.
-    FMOD_RESULT res = m_system->playSound(sample.sound, m_channelGroup, true, &channel);
+    FMOD_RESULT res = m_system->playSound(sample.sound, m_clickBus, true, &channel);
     if (res != FMOD_OK || !channel) {
         logFmodIfError("playSound", res);
         return;
     }
 
-    float volume = m_params.baseVolume * (isRelease ? m_params.releaseVolumeRatio : 1.0f);
-    volume *= sampleAsymmetricVolumeFactor(m_params.volumeVariance);
+    float const h = std::clamp(m_params.humanization, 0.0f, 1.0f);
 
+    // Base volume * background distance attenuation * non-invasive music tuck.
+    float volume = m_params.masterVolume
+        * m_effectiveDsp.distanceGainLinear
+        * computeMusicTuckScale()
+        * (isRelease ? m_params.releaseVolumeRatio : 1.0f);
+
+    // Humanization: asymmetric micro-gain jitter (±0.8 dB to ±2.5 dB scaled by h).
+    if (h > 0.005f) {
+        float maxDb = lerpF(0.0f, 2.5f, h);
+        std::uniform_real_distribution<float> dbDist(-maxDb, maxDb * 0.65f);
+        volume *= dbToLinear(dbDist(m_rng));
+    }
+
+    // Humanization: micro-pitch jitter (±1.5% to ±3.5% scaled by h).
     float pitch = 1.0f;
-    if (m_params.pitchVariance > 0.0001f) {
-        std::uniform_real_distribution<float> pitchDist(
-            -m_params.pitchVariance, m_params.pitchVariance
-        );
+    if (h > 0.005f) {
+        float maxPitch = lerpF(0.0f, 0.035f, h);
+        std::uniform_real_distribution<float> pitchDist(-maxPitch, maxPitch);
         pitch += pitchDist(m_rng);
     }
 
-    if (applyDynamics && m_params.spamDynamics) {
-        if (dtMs < 85.0f) {
-            float fatigue = smoothstep01((85.0f - dtMs) / 45.0f);
-            volume *= (1.0f - m_params.spamVolumeDrop * fatigue);
-            pitch *= (1.0f + m_params.spamPitchShift * fatigue);
-        } else if (!isRelease && dtMs > 280.0f) {
-            volume *= (1.0f + m_params.accentBoost);
+    // Hold-duration-aware release physics.
+    if (applyPerformance && isRelease && m_params.holdAwareRelease) {
+        if (holdMs < 45.0f) {
+            // Ultra-short tap: softer, tighter release.
+            volume *= 0.76f;
+            pitch *= 1.015f;
+        } else if (holdMs > 250.0f) {
+            // Long hold: fuller switch rebound.
+            volume *= 1.12f;
+            pitch *= 0.990f;
+        }
+    }
+
+    // CPS-aware dynamic scaling (8 -> 25+ CPS).
+    if (applyPerformance && m_params.cpsScalingEnabled && m_params.cpsScalingStrength > 0.01f) {
+        float cpsNorm = std::clamp((liveCps - 8.0f) / 17.0f, 0.0f, 1.0f);
+        if (cpsNorm > 0.0f) {
+            float s = m_params.cpsScalingStrength;
+            // Smoothly pull clicks down by -0.5 dB to -3.5 dB during fast wave spam.
+            float clickDropDb = -(0.5f + 3.0f * cpsNorm) * s;
+            float releaseExtraDb = isRelease ? (-1.8f * cpsNorm * s) : 0.0f;
+            volume *= dbToLinear(clickDropDb + releaseExtraDb);
+            pitch *= (1.0f + 0.018f * cpsNorm * s);
         }
     }
 
     volume = std::clamp(volume, 0.0f, 2.5f);
-    pitch = std::clamp(pitch, 0.75f, 1.35f);
+    pitch = std::clamp(pitch, 0.80f, 1.25f);
+
+    // Stage 6: Off-axis stereo mic offset + micro-pan drift + optional dual P1/P2 separation.
+    float pan = m_params.stereoMicOffset;
+    if (isDualMode && m_params.dualPanSeparation) {
+        pan += (playerIdx == 0) ? -0.07f : 0.07f;
+    }
+    if (h > 0.005f) {
+        float maxDrift = lerpF(0.0f, 0.06f, h);
+        std::uniform_real_distribution<float> panDist(-maxDrift, maxDrift);
+        pan += panDist(m_rng);
+    }
+    pan = std::clamp(pan, -1.0f, 1.0f);
 
     channel->setVolume(volume);
     channel->setPitch(pitch);
+    channel->setPan(pan);
 
-    if (m_params.microPan > 0.0001f) {
-        std::uniform_real_distribution<float> panDist(-m_params.microPan, m_params.microPan);
-        channel->setPan(std::clamp(panDist(m_rng), -0.08f, 0.08f));
-    } else {
-        channel->setPan(0.0f);
-    }
-
-    // Optional start jitter only: dspclock_end = 0 and stopchannels = false
-    // guarantees the entire sample and natural tail always play uncut.
-    if (m_params.microTimingMs > 0.01f) {
+    // Optional micro-timing jitter (default 0 ms = zero live input lag).
+    if (applyPerformance && m_params.microTimingMs > 0.01f) {
         int sampleRate = 48000;
         if (m_system->getSoftwareFormat(&sampleRate, nullptr, nullptr) != FMOD_OK || sampleRate <= 0) {
             sampleRate = 48000;
@@ -506,10 +762,24 @@ void AudioEngine::playSample(
         }
     }
 
+    trackVoice(channel);
     channel->setPaused(false);
+
+    if (m_params.debugAcousticLog) {
+        log::debug(
+            "[Click] {} p{} cps={:.1f} hold={:.0f}ms vol={:.2f} pitch={:.3f} pan={:+.2f}",
+            isRelease ? "UP" : "DN",
+            playerIdx + 1,
+            liveCps,
+            holdMs,
+            volume,
+            pitch,
+            pan
+        );
+    }
 }
 
-void AudioEngine::onPress(int playerIdx, int buttonIdx) {
+void AudioEngine::onPress(int playerIdx, int buttonIdx, bool isDualMode) {
     if (playerIdx < 0 || playerIdx >= kMaxPlayers || buttonIdx < 0 || buttonIdx >= kMaxButtons) {
         return;
     }
@@ -521,18 +791,21 @@ void AudioEngine::onPress(int playerIdx, int buttonIdx) {
     if (m_buttonDown[playerIdx][buttonIdx]) {
         return;
     }
-    m_buttonDown[playerIdx][buttonIdx] = true;
 
+    int64_t nowNs = steadyNowNs();
+    m_buttonDown[playerIdx][buttonIdx] = true;
+    m_pressStartNs[playerIdx][buttonIdx] = nowNs;
+
+    float liveCps = m_cpsTracker.recordAndGetCps(nowNs);
     LoadedSample const* sample = m_packManager.drawNextClick();
     if (!sample) {
         return;
     }
 
-    float dtMs = measureAndUpdateDtMs(false);
-    playSample(*sample, false, dtMs, true);
+    playSample(*sample, false, playerIdx, isDualMode, 0.0f, liveCps, true);
 }
 
-void AudioEngine::onRelease(int playerIdx, int buttonIdx) {
+void AudioEngine::onRelease(int playerIdx, int buttonIdx, bool isDualMode) {
     if (playerIdx < 0 || playerIdx >= kMaxPlayers || buttonIdx < 0 || buttonIdx >= kMaxButtons) {
         return;
     }
@@ -541,19 +814,23 @@ void AudioEngine::onRelease(int playerIdx, int buttonIdx) {
     if (!m_buttonDown[playerIdx][buttonIdx]) {
         return;
     }
+
+    int64_t nowNs = steadyNowNs();
+    float holdMs = static_cast<float>(nowNs - m_pressStartNs[playerIdx][buttonIdx]) / 1'000'000.0f;
+    if (holdMs < 0.0f) holdMs = 0.0f;
     m_buttonDown[playerIdx][buttonIdx] = false;
 
     if (!m_initialized || !m_params.enabled || !m_params.releasesEnabled) {
         return;
     }
 
+    float liveCps = m_cpsTracker.currentCps(nowNs);
     LoadedSample const* sample = m_packManager.drawNextRelease();
     if (!sample) {
         return;
     }
 
-    float dtMs = measureAndUpdateDtMs(true);
-    playSample(*sample, true, dtMs, true);
+    playSample(*sample, true, playerIdx, isDualMode, holdMs, liveCps, true);
 }
 
 bool AudioEngine::playTestClick() {
@@ -569,15 +846,19 @@ bool AudioEngine::playTestClick() {
         return false;
     }
 
-    playSample(*sample, false, 1000.0f, false);
+    playSample(*sample, false, 0, false, 0.0f, 1.0f, false);
     return true;
 }
 
 void AudioEngine::resetInputState() {
     std::lock_guard<std::mutex> lock(m_mutex);
-    for (auto& playerBtns : m_buttonDown) {
-        playerBtns.fill(false);
+    for (auto& btns : m_buttonDown) {
+        btns.fill(false);
     }
+    for (auto& ts : m_pressStartNs) {
+        ts.fill(0);
+    }
+    m_cpsTracker.reset();
 }
 
 } // namespace rce

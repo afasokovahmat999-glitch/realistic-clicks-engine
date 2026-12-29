@@ -21,8 +21,6 @@ namespace rce {
 
 namespace {
 
-constexpr size_t kMaxRepeatHistory = 15;
-
 std::mt19937 makeSeededRng() {
     std::random_device rd;
     auto now = static_cast<uint64_t>(
@@ -92,7 +90,9 @@ ShuffleBag::ShuffleBag()
 void ShuffleBag::reset(size_t count) {
     m_count = count;
     m_cursor = 0;
-    m_recentHistory.clear();
+    m_historyLen = 0;
+    m_historyHead = 0;
+    m_recentHistory.fill(0);
     m_bag.resize(count);
     std::iota(m_bag.begin(), m_bag.end(), size_t{0});
     if (count > 0) {
@@ -101,8 +101,48 @@ void ShuffleBag::reset(size_t count) {
 }
 
 bool ShuffleBag::isInRecentHistory(size_t idx) const {
-    return std::find(m_recentHistory.begin(), m_recentHistory.end(), idx) !=
-           m_recentHistory.end();
+    for (size_t i = 0; i < m_historyLen; ++i) {
+        if (m_recentHistory[i] == idx) {
+            return true;
+        }
+    }
+    return false;
+}
+
+size_t ShuffleBag::recentHistoryAge(size_t idx) const {
+    // Returns 0 for oldest slot, larger for more recent; kMaxHistory if absent.
+    if (m_historyLen == 0) {
+        return 0;
+    }
+    size_t start = (m_historyLen == kMaxHistory) ? m_historyHead : 0;
+    for (size_t age = 0; age < m_historyLen; ++age) {
+        size_t pos = (start + age) % kMaxHistory;
+        if (m_recentHistory[pos] == idx) {
+            return age;
+        }
+    }
+    return 0;
+}
+
+void ShuffleBag::pushHistory(size_t idx) {
+    if (m_count <= 1) {
+        return;
+    }
+    size_t cap = std::min(kMaxHistory, m_count - 1);
+    if (cap == 0) {
+        return;
+    }
+    if (m_historyLen < cap) {
+        size_t writePos = (m_historyHead + m_historyLen) % kMaxHistory;
+        m_recentHistory[writePos] = idx;
+        ++m_historyLen;
+    } else {
+        m_recentHistory[m_historyHead] = idx;
+        m_historyHead = (m_historyHead + 1) % kMaxHistory;
+        if (m_historyLen > cap) {
+            m_historyLen = cap;
+        }
+    }
 }
 
 void ShuffleBag::refillAndShuffle() {
@@ -116,10 +156,7 @@ void ShuffleBag::refillAndShuffle() {
 }
 
 size_t ShuffleBag::next() {
-    if (m_count == 0) {
-        return 0;
-    }
-    if (m_count == 1) {
+    if (m_count == 0 || m_count == 1) {
         return 0;
     }
 
@@ -127,7 +164,8 @@ size_t ShuffleBag::next() {
         refillAndShuffle();
     }
 
-    // Prefer the first shuffled remaining candidate outside recent history.
+    // Zero-allocation selection: prefer the first shuffled candidate outside
+    // the fixed-size recent ring buffer.
     size_t chosenPos = m_cursor;
     bool foundFresh = false;
     for (size_t i = m_cursor; i < m_bag.size(); ++i) {
@@ -138,18 +176,14 @@ size_t ShuffleBag::next() {
         }
     }
 
-    // If all remaining items appear in recent history (only near cycle
-    // boundaries on smaller packs), pick the least-recently played one to
-    // maximize distance between repeats and avoid back-to-back duplicates.
-    if (!foundFresh && !m_recentHistory.empty()) {
-        size_t oldestRank = std::numeric_limits<size_t>::max();
+    // Near cycle boundaries on smaller packs, select the oldest played item
+    // to maximize repeat distance and guarantee zero back-to-back repeats.
+    if (!foundFresh && m_historyLen > 0) {
+        size_t oldestAge = std::numeric_limits<size_t>::max();
         for (size_t i = m_cursor; i < m_bag.size(); ++i) {
-            auto it = std::find(m_recentHistory.begin(), m_recentHistory.end(), m_bag[i]);
-            size_t rank = (it == m_recentHistory.end())
-                ? 0
-                : static_cast<size_t>(std::distance(m_recentHistory.begin(), it));
-            if (rank < oldestRank) {
-                oldestRank = rank;
+            size_t age = recentHistoryAge(m_bag[i]);
+            if (age < oldestAge) {
+                oldestAge = age;
                 chosenPos = i;
             }
         }
@@ -157,13 +191,7 @@ size_t ShuffleBag::next() {
 
     std::swap(m_bag[m_cursor], m_bag[chosenPos]);
     size_t chosen = m_bag[m_cursor++];
-
-    size_t historyCap = std::min(kMaxRepeatHistory, m_count - 1);
-    m_recentHistory.push_back(chosen);
-    while (m_recentHistory.size() > historyCap) {
-        m_recentHistory.erase(m_recentHistory.begin());
-    }
-
+    pushHistory(chosen);
     return chosen;
 }
 

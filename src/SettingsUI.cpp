@@ -8,8 +8,8 @@
 #include <Geode/utils/cocos.hpp>
 #include <fmt/format.h>
 
-#include <array>
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 using namespace geode::prelude;
@@ -19,9 +19,6 @@ namespace rce {
 namespace {
 
 // Strict matte-graphite monochrome palette (zero neon, zero glow, zero gradients).
-// Primary surface: #161618 | Elevated: #1E1E21 | Border: #34343A
-// Text primary: #E2E2E6 (~13:1 contrast) | Secondary: #9B9BA3 (~6.1:1 contrast)
-// Single restrained slate accent: #7B8FA6 (saturation ~20%)
 constexpr ccColor4B kSurfaceBg       = {22, 22, 24, 248};
 constexpr ccColor4B kSurfaceElevated = {30, 30, 33, 255};
 constexpr ccColor4B kSurfacePrimary  = {46, 55, 66, 255};
@@ -36,13 +33,13 @@ constexpr ccColor3B kTextPrimary     = {226, 226, 230};
 constexpr ccColor3B kTextSecondary   = {155, 155, 163};
 constexpr ccColor3B kTextMuted       = {116, 116, 124};
 
-constexpr float kPopupW = 440.0f;
-constexpr float kPopupH = 286.0f;
+constexpr float kPopupW = 448.0f;
+constexpr float kPopupH = 290.0f;
 constexpr float kPadX   = 20.0f;
 
-constexpr float kRowLabelX  = kPadX;
-constexpr float kSliderX    = 172.0f;
-constexpr float kSliderW    = 186.0f;
+constexpr float kRowLabelX   = kPadX;
+constexpr float kSliderX     = 176.0f;
+constexpr float kSliderW     = 190.0f;
 constexpr float kValueRightX = kPopupW - kPadX;
 
 CCLayerColor* makeRect(float w, float h, ccColor4B color) {
@@ -91,7 +88,7 @@ CCNode* makeFlatButtonVisual(
 
     auto* lbl = CCLabelBMFont::create(text, "chatFont.fnt");
     lbl->setColor(textColor);
-    lbl->limitLabelWidth(w - 12.0f, fontScale, 0.36f);
+    lbl->limitLabelWidth(w - 12.0f, fontScale, 0.34f);
     lbl->setPosition({w * 0.5f, h * 0.5f + 0.5f});
     container->addChild(lbl, 2);
     return container;
@@ -116,11 +113,17 @@ CCNode* makeCloseIconVisual() {
 }
 
 std::string shortenPathForDisplay(std::string const& fullPath, size_t maxChars = 68) {
-    if (fullPath.size() <= maxChars) {
-        return fullPath;
-    }
+    if (fullPath.size() <= maxChars) return fullPath;
     return "..." + fullPath.substr(fullPath.size() - (maxChars - 3));
 }
+
+constexpr std::array<RealismPreset, 5> kPresetOrder = {
+    RealismPreset::NaturalDesk,
+    RealismPreset::FarBackground,
+    RealismPreset::CloseStudio,
+    RealismPreset::QuietNight,
+    RealismPreset::Custom
+};
 
 } // namespace
 
@@ -153,9 +156,7 @@ bool FlatSlider::initSlider(
     float initialVal,
     ValueCallback onChange
 ) {
-    if (!CCLayer::init()) {
-        return false;
-    }
+    if (!CCLayer::init()) return false;
 
     m_trackWidth = width;
     m_min = minVal;
@@ -163,7 +164,7 @@ bool FlatSlider::initSlider(
     m_step = step;
     m_onChange = std::move(onChange);
 
-    constexpr float hitH = 24.0f;
+    constexpr float hitH = 22.0f;
     this->ignoreAnchorPointForPosition(false);
     this->setAnchorPoint({0.0f, 0.5f});
     this->setContentSize({m_trackWidth, hitH});
@@ -207,22 +208,18 @@ void FlatSlider::onExit() {
 bool FlatSlider::isEffectivelyVisible() {
     CCNode* node = this;
     while (node) {
-        if (!node->isVisible()) {
-            return false;
-        }
+        if (!node->isVisible()) return false;
         node = node->getParent();
     }
     return true;
 }
 
 bool FlatSlider::ccTouchBegan(CCTouch* touch, CCEvent*) {
-    if (!touch || !isEffectivelyVisible()) {
-        return false;
-    }
+    if (!touch || !isEffectivelyVisible()) return false;
     CCPoint local = this->convertToNodeSpace(touch->getLocation());
     CCSize size = this->getContentSize();
     if (local.x >= -10.0f && local.x <= size.width + 10.0f &&
-        local.y >= -4.0f && local.y <= size.height + 4.0f) {
+        local.y >= -3.0f && local.y <= size.height + 3.0f) {
         m_dragging = true;
         updateFromTouch(touch);
         return true;
@@ -248,8 +245,7 @@ void FlatSlider::ccTouchCancelled(CCTouch*, CCEvent*) {
 void FlatSlider::updateFromTouch(CCTouch* touch) {
     CCPoint local = this->convertToNodeSpace(touch->getLocation());
     float t = std::clamp(local.x / m_trackWidth, 0.0f, 1.0f);
-    float raw = m_min + t * (m_max - m_min);
-    setValue(raw, true);
+    setValue(m_min + t * (m_max - m_min), true);
 }
 
 void FlatSlider::setValue(float value, bool triggerCallback) {
@@ -298,19 +294,12 @@ bool SettingsPopup::init() {
         return false;
     }
 
-    // Replace default cartoon GD NineSlice and close button with strict matte graphite.
-    if (m_bgSprite) {
-        m_bgSprite->setVisible(false);
-    }
+    if (m_bgSprite) m_bgSprite->setVisible(false);
     if (m_closeBtn) {
         m_closeBtn->setVisible(false);
         m_closeBtn->setEnabled(false);
     }
-
-    // Ensure touch priorities allow menus inside the popup to respond reliably.
-    if (m_buttonMenu) {
-        m_buttonMenu->setTouchPriority(-503);
-    }
+    if (m_buttonMenu) m_buttonMenu->setTouchPriority(-503);
 
     buildChrome();
     buildTabBar();
@@ -330,7 +319,6 @@ void SettingsPopup::buildChrome() {
     addBorderBox(panel, kPopupW, kPopupH, kSurfaceBg, kBorderSubtle);
     m_mainLayer->addChild(panel, -1);
 
-    // Header title (left-aligned, crisp sans font, zero outline clutter).
     auto* title = CCLabelBMFont::create("Realistic Clicks Engine", "chatFont.fnt");
     title->setAnchorPoint({0.0f, 0.5f});
     title->setColor(kTextPrimary);
@@ -341,11 +329,10 @@ void SettingsPopup::buildChrome() {
     m_statusLabel = CCLabelBMFont::create("", "chatFont.fnt");
     m_statusLabel->setAnchorPoint({0.0f, 0.5f});
     m_statusLabel->setColor(kTextSecondary);
-    m_statusLabel->setScale(0.46f);
+    m_statusLabel->setScale(0.45f);
     m_statusLabel->setPosition({kPadX, kPopupH - 33.0f});
     m_mainLayer->addChild(m_statusLabel, 2);
 
-    // Flat close button (top-right).
     auto* closeBtn = CCMenuItemExt::createSpriteExtra(
         makeCloseIconVisual(),
         [this](auto*) { this->onClose(nullptr); }
@@ -353,23 +340,25 @@ void SettingsPopup::buildChrome() {
     closeBtn->setPosition({kPopupW - kPadX - 11.0f, kPopupH - 22.0f});
     m_buttonMenu->addChild(closeBtn);
 
-    // Header bottom rule.
     auto* headerRule = makeRect(kPopupW - kPadX * 2.0f, 1.0f, kBorderSubtle);
     headerRule->setPosition({kPadX, kPopupH - 43.0f});
     m_mainLayer->addChild(headerRule, 2);
 }
 
 void SettingsPopup::buildTabBar() {
-    static constexpr std::array<char const*, 3> kNames = {"Engine", "Humanize", "Mic DSP"};
-    constexpr float tabW = 76.0f;
+    static constexpr std::array<char const*, kTabCount> kNames = {
+        "Engine", "Depth & EQ", "Room & Glue", "Humanize"
+    };
+    constexpr float tabW = 94.0f;
+    constexpr float gap = 8.0f;
     constexpr float tabY = kPopupH - 57.0f;
 
-    for (size_t i = 0; i < 3; ++i) {
-        float centerX = kPadX + tabW * 0.5f + static_cast<float>(i) * (tabW + 8.0f);
+    for (size_t i = 0; i < kTabCount; ++i) {
+        float centerX = kPadX + tabW * 0.5f + static_cast<float>(i) * (tabW + gap);
 
         auto* label = CCLabelBMFont::create(kNames[i], "chatFont.fnt");
         label->setColor(kTextMuted);
-        label->setScale(0.58f);
+        label->limitLabelWidth(tabW - 8.0f, 0.55f, 0.36f);
         m_tabLabels[i] = label;
 
         auto* hitNode = CCNode::create();
@@ -399,7 +388,7 @@ void SettingsPopup::buildTabBar() {
 }
 
 void SettingsPopup::buildTabs() {
-    for (size_t i = 0; i < 3; ++i) {
+    for (size_t i = 0; i < kTabCount; ++i) {
         auto* container = CCNode::create();
         container->setContentSize({kPopupW, kPopupH});
         container->setPosition({0.0f, 0.0f});
@@ -414,96 +403,134 @@ void SettingsPopup::buildTabs() {
         m_contentMenus[i] = menu;
     }
 
-    // Tab 0: Engine (y rows cleanly spaced on a consistent rhythm).
+    // Tab 0: Engine (Enable, Preset selector, Master Volume, Releases, Tuck, Active Pack selector)
     {
         auto* tab = m_tabContainers[0];
-        addToggleRow(tab, 194.0f, "Custom Clicks", "enabled");
-        addRowDivider(tab, 180.0f);
-        addToggleRow(tab, 165.0f, "Release Sounds", "releases-enabled");
-        addRowDivider(tab, 151.0f);
-        addSliderRow(tab, 134.0f, "Base Volume", "base-volume", 0.0f, 2.0f, 0.02f,
+        addToggleRow(0, 200.0f, "Custom Clicks", "enabled", false);
+        addToggleRow(0, 178.0f, "Release Sounds", "releases-enabled", false);
+        addToggleRow(0, 156.0f, "Tuck With Music", "tuck-with-music", true);
+        addRowDivider(tab, 143.0f);
+        addSliderRow(0, 127.0f, "Master Volume", "base-volume", 0.0f, 2.0f, 0.02f, false,
             [](float v) { return fmt::format("{:.0f}%", v * 100.0f); });
-        addRowDivider(tab, 117.0f);
-        addSliderRow(tab, 100.0f, "Release Balance", "release-volume-ratio", 0.2f, 1.2f, 0.02f,
-            [](float v) { return fmt::format("{:.0f}%", v * 100.0f); });
-        addRowDivider(tab, 83.0f);
+        addRowDivider(tab, 111.0f);
 
+        // Realism Preset selector
+        auto* presetTitle = CCLabelBMFont::create("Realism Preset", "chatFont.fnt");
+        presetTitle->setAnchorPoint({0.0f, 0.5f});
+        presetTitle->setColor(kTextSecondary);
+        presetTitle->setScale(0.53f);
+        presetTitle->setPosition({kRowLabelX, 95.0f});
+        tab->addChild(presetTitle, 2);
+
+        auto* pPrev = CCMenuItemExt::createSpriteExtra(
+            makeFlatButtonVisual("<", 24.0f, 20.0f, kSurfaceElevated, kBorderSubtle, kTextPrimary, 0.55f),
+            [this](auto*) { this->onSwitchPreset(-1); }
+        );
+        pPrev->setPosition({kSliderX + 12.0f, 95.0f});
+        m_contentMenus[0]->addChild(pPrev);
+
+        m_activePresetLabel = CCLabelBMFont::create("", "chatFont.fnt");
+        m_activePresetLabel->setAnchorPoint({0.5f, 0.5f});
+        m_activePresetLabel->setColor(kTextPrimary);
+        m_activePresetLabel->setPosition({kSliderX + kSliderW * 0.5f + 22.0f, 95.0f});
+        tab->addChild(m_activePresetLabel, 2);
+
+        auto* pNext = CCMenuItemExt::createSpriteExtra(
+            makeFlatButtonVisual(">", 24.0f, 20.0f, kSurfaceElevated, kBorderSubtle, kTextPrimary, 0.55f),
+            [this](auto*) { this->onSwitchPreset(1); }
+        );
+        pNext->setPosition({kValueRightX - 12.0f, 95.0f});
+        m_contentMenus[0]->addChild(pNext);
+
+        // Active Pack selector
         auto* packTitle = CCLabelBMFont::create("Active Pack", "chatFont.fnt");
         packTitle->setAnchorPoint({0.0f, 0.5f});
         packTitle->setColor(kTextSecondary);
-        packTitle->setScale(0.54f);
-        packTitle->setPosition({kRowLabelX, 66.0f});
+        packTitle->setScale(0.53f);
+        packTitle->setPosition({kRowLabelX, 69.0f});
         tab->addChild(packTitle, 2);
 
-        auto* prevBtn = CCMenuItemExt::createSpriteExtra(
+        auto* kPrev = CCMenuItemExt::createSpriteExtra(
             makeFlatButtonVisual("<", 24.0f, 20.0f, kSurfaceElevated, kBorderSubtle, kTextPrimary, 0.55f),
             [this](auto*) { this->onSwitchPack(-1); }
         );
-        prevBtn->setPosition({kSliderX + 12.0f, 66.0f});
-        m_contentMenus[0]->addChild(prevBtn);
+        kPrev->setPosition({kSliderX + 12.0f, 69.0f});
+        m_contentMenus[0]->addChild(kPrev);
 
         m_activePackLabel = CCLabelBMFont::create("", "chatFont.fnt");
         m_activePackLabel->setAnchorPoint({0.5f, 0.5f});
         m_activePackLabel->setColor(kTextPrimary);
-        m_activePackLabel->setPosition({kSliderX + kSliderW * 0.5f + 22.0f, 66.0f});
+        m_activePackLabel->setPosition({kSliderX + kSliderW * 0.5f + 22.0f, 69.0f});
         tab->addChild(m_activePackLabel, 2);
 
-        auto* nextBtn = CCMenuItemExt::createSpriteExtra(
+        auto* kNext = CCMenuItemExt::createSpriteExtra(
             makeFlatButtonVisual(">", 24.0f, 20.0f, kSurfaceElevated, kBorderSubtle, kTextPrimary, 0.55f),
             [this](auto*) { this->onSwitchPack(1); }
         );
-        nextBtn->setPosition({kValueRightX - 12.0f, 66.0f});
-        m_contentMenus[0]->addChild(nextBtn);
+        kNext->setPosition({kValueRightX - 12.0f, 69.0f});
+        m_contentMenus[0]->addChild(kNext);
 
         std::string dirStr = PackManager::pathToUtf8(AudioEngine::get().packManager().packsDir());
         if (dirStr.empty()) {
             dirStr = PackManager::pathToUtf8(Mod::get()->getConfigDir(true) / "packs");
         }
-        m_packPathLabel = CCLabelBMFont::create(
-            shortenPathForDisplay(dirStr).c_str(), "chatFont.fnt"
-        );
+        m_packPathLabel = CCLabelBMFont::create(shortenPathForDisplay(dirStr).c_str(), "chatFont.fnt");
         m_packPathLabel->setAnchorPoint({0.0f, 0.5f});
         m_packPathLabel->setColor(kTextMuted);
-        m_packPathLabel->limitLabelWidth(kPopupW - kPadX * 2.0f, 0.41f, 0.28f);
+        m_packPathLabel->limitLabelWidth(kPopupW - kPadX * 2.0f, 0.40f, 0.28f);
         m_packPathLabel->setPosition({kRowLabelX, 50.0f});
         tab->addChild(m_packPathLabel, 2);
     }
 
-    // Tab 1: Humanize
+    // Tab 1: Depth & EQ (Stages 1, 2, 3 + Background Depth macro)
     {
         auto* tab = m_tabContainers[1];
-        addToggleRow(tab, 198.0f, "Spam Dynamics", "spam-dynamics");
-        addRowDivider(tab, 184.0f);
-        addSliderRow(tab, 169.0f, "Volume Variance", "volume-variance", 0.0f, 40.0f, 0.5f,
-            [](float v) { return fmt::format("{:.1f}%", v); });
-        addSliderRow(tab, 146.0f, "Pitch Variance", "pitch-variance", 0.0f, 12.0f, 0.25f,
-            [](float v) { return fmt::format("+/-{:.1f}%", v); });
-        addSliderRow(tab, 123.0f, "Spam Vol Drop", "spam-volume-drop", 0.0f, 20.0f, 0.5f,
-            [](float v) { return fmt::format("-{:.1f}%", v); });
-        addSliderRow(tab, 100.0f, "Spam Pitch Lift", "spam-pitch-shift", 0.0f, 5.0f, 0.1f,
-            [](float v) { return fmt::format("+{:.1f}%", v); });
-        addSliderRow(tab, 77.0f, "Micro-Timing", "micro-timing-ms", 0.0f, 4.0f, 0.1f,
-            [](float v) { return fmt::format("{:.1f} ms", v); });
-        addSliderRow(tab, 54.0f, "Stereo Micro-Pan", "micro-pan", 0.0f, 0.08f, 0.005f,
-            [](float v) { return fmt::format("+/-{:.3f}", v); });
+        addSliderRow(1, 196.0f, "Background Depth", "background-depth", 0.0f, 100.0f, 1.0f, true,
+            [](float v) { return fmt::format("{:.0f}%", v); });
+        addRowDivider(tab, 179.0f);
+        addSliderRow(1, 161.0f, "Low-Pass Muffle", "lowpass-hz", 1800.0f, 22000.0f, 100.0f, true,
+            [](float v) { return fmt::format("{:.0f} Hz", v); });
+        addSliderRow(1, 134.0f, "High-Pass Cut", "highpass-hz", 20.0f, 220.0f, 2.0f, true,
+            [](float v) { return fmt::format("{:.0f} Hz", v); });
+        addSliderRow(1, 107.0f, "Desk Body (225Hz)", "desk-body-db", 0.0f, 4.0f, 0.1f, true,
+            [](float v) { return fmt::format("+{:.1f} dB", v); });
+        addSliderRow(1, 80.0f, "Mid Scoop (3.1kHz)", "mid-scoop-db", -6.0f, 0.0f, 0.1f, true,
+            [](float v) { return fmt::format("{:.1f} dB", v); });
+        addSliderRow(1, 53.0f, "Mic Warmth", "mic-warmth", 0.0f, 100.0f, 1.0f, true,
+            [](float v) { return fmt::format("{:.0f}%", v); });
     }
 
-    // Tab 2: Mic DSP
+    // Tab 2: Room & Glue (Stages 5, 6, 7)
     {
         auto* tab = m_tabContainers[2];
-        addToggleRow(tab, 198.0f, "Glue Music+Clicks", "glue-enabled");
-        addSliderRow(tab, 174.0f, "Glue Strength", "glue-amount", 0.0f, 100.0f, 1.0f,
+        addToggleRow(2, 198.0f, "Glue Compressor", "glue-enabled", true);
+        addRowDivider(tab, 184.0f);
+        addSliderRow(2, 166.0f, "Glue Strength", "glue-amount", 0.0f, 100.0f, 1.0f, true,
             [](float v) { return fmt::format("{:.0f}%", v); });
-        addRowDivider(tab, 160.0f);
-        addToggleRow(tab, 146.0f, "Peak Limiter", "limiter-enabled");
-        addSliderRow(tab, 123.0f, "Mic Realism", "mic-realism", 0.0f, 100.0f, 1.0f,
+        addSliderRow(2, 138.0f, "Room Reverb Mix", "room-reverb-mix", 0.0f, 100.0f, 1.0f, true,
             [](float v) { return fmt::format("{:.0f}%", v); });
-        addSliderRow(tab, 100.0f, "Highpass", "highpass-hz", 20.0f, 220.0f, 5.0f,
-            [](float v) { return fmt::format("{:.0f} Hz", v); });
-        addSliderRow(tab, 77.0f, "Lowpass", "lowpass-hz", 8000.0f, 22000.0f, 100.0f,
-            [](float v) { return fmt::format("{:.0f} Hz", v); });
-        addSliderRow(tab, 54.0f, "Room Decay", "reverb-decay-ms", 100.0f, 600.0f, 10.0f,
-            [](float v) { return fmt::format("{:.0f} ms", v); });
+        addSliderRow(2, 110.0f, "Room Decay", "reverb-decay-s", 0.15f, 0.60f, 0.01f, true,
+            [](float v) { return fmt::format("{:.2f} s", v); });
+        addSliderRow(2, 82.0f, "Stereo Mic Offset", "stereo-mic-offset", -1.0f, 1.0f, 0.02f, true,
+            [](float v) { return fmt::format("{:+.2f}", v); });
+        addToggleRow(2, 55.0f, "Debug Acoustic Log", "debug-acoustic-log", false);
+    }
+
+    // Tab 3: Humanize (Performance Engine)
+    {
+        auto* tab = m_tabContainers[3];
+        addToggleRow(3, 200.0f, "CPS Scaling", "cps-scaling-enabled", true);
+        addToggleRow(3, 178.0f, "Hold-Aware Release", "hold-aware-release", true);
+        addToggleRow(3, 156.0f, "Dual P1/P2 Pan", "dual-pan-separation", false);
+        addRowDivider(tab, 143.0f);
+        addSliderRow(3, 127.0f, "Humanization", "humanization", 0.0f, 100.0f, 1.0f, true,
+            [](float v) { return fmt::format("{:.0f}%", v); });
+        addSliderRow(3, 102.0f, "CPS Strength", "cps-scaling-strength", 0.0f, 100.0f, 1.0f, true,
+            [](float v) { return fmt::format("{:.0f}%", v); });
+        addSliderRow(3, 77.0f, "Release Balance", "release-volume-ratio", 0.0f, 1.5f, 0.02f, true,
+            [](float v) { return fmt::format("{:.0f}%", v * 100.0f); });
+        addSliderRow(3, 52.0f, "Micro-Timing", "micro-timing-ms", 0.0f, 3.0f, 0.1f, false,
+            [](float v) { return fmt::format("{:.1f} ms", v); });
     }
 }
 
@@ -516,25 +543,24 @@ void SettingsPopup::buildFooter() {
     constexpr float btnY = 19.5f;
 
     auto* reloadBtn = CCMenuItemExt::createSpriteExtra(
-        makeFlatButtonVisual("Reload Pack", 112.0f, btnH, kSurfaceElevated, kBorderSubtle, kTextPrimary),
+        makeFlatButtonVisual("Reload Pack", 114.0f, btnH, kSurfaceElevated, kBorderSubtle, kTextPrimary),
         [this](auto* sender) { this->onReloadPack(sender); }
     );
-    reloadBtn->setPosition({kPadX + 56.0f, btnY});
+    reloadBtn->setPosition({kPadX + 57.0f, btnY});
     m_buttonMenu->addChild(reloadBtn);
 
     auto* testBtn = CCMenuItemExt::createSpriteExtra(
-        makeFlatButtonVisual("Test Click", 98.0f, btnH, kSurfaceElevated, kBorderSubtle, kTextPrimary),
+        makeFlatButtonVisual("Test Click", 100.0f, btnH, kSurfaceElevated, kBorderSubtle, kTextPrimary),
         [this](auto* sender) { this->onTestClick(sender); }
     );
-    testBtn->setPosition({kPadX + 112.0f + 10.0f + 49.0f, btnY});
+    testBtn->setPosition({kPadX + 114.0f + 10.0f + 50.0f, btnY});
     m_buttonMenu->addChild(testBtn);
 
-    // Single calm primary CTA (Auto-Tune Pack) with desaturated slate tint.
     auto* tuneBtn = CCMenuItemExt::createSpriteExtra(
-        makeFlatButtonVisual("Auto-Tune Pack", 124.0f, btnH, kSurfacePrimary, kAccentFill, kTextPrimary),
+        makeFlatButtonVisual("Auto-Tune Pack", 126.0f, btnH, kSurfacePrimary, kAccentFill, kTextPrimary),
         [this](auto* sender) { this->onAutoTunePack(sender); }
     );
-    tuneBtn->setPosition({kPopupW - kPadX - 62.0f, btnY});
+    tuneBtn->setPosition({kPopupW - kPadX - 63.0f, btnY});
     m_buttonMenu->addChild(tuneBtn);
 }
 
@@ -544,27 +570,38 @@ void SettingsPopup::addRowDivider(CCNode* parent, float y) {
     parent->addChild(div, 1);
 }
 
+void SettingsPopup::markPresetCustomIfNeeded() {
+    auto* mod = Mod::get();
+    if (!mod) return;
+    if (mod->getSettingValue<std::string>("realism-preset") != "Custom") {
+        mod->setSettingValue<std::string>("realism-preset", "Custom");
+        refreshPresetSelectorLabel();
+    }
+}
+
 void SettingsPopup::addSliderRow(
-    CCNode* parent,
+    size_t tabIdx,
     float y,
     char const* label,
     char const* settingKey,
     float minVal,
     float maxVal,
     float step,
+    bool marksCustom,
     std::function<std::string(float)> formatter
 ) {
+    auto* parent = m_tabContainers[tabIdx];
     auto* nameLbl = CCLabelBMFont::create(label, "chatFont.fnt");
     nameLbl->setAnchorPoint({0.0f, 0.5f});
     nameLbl->setColor(kTextSecondary);
-    nameLbl->limitLabelWidth(142.0f, 0.54f, 0.36f);
+    nameLbl->limitLabelWidth(146.0f, 0.52f, 0.34f);
     nameLbl->setPosition({kRowLabelX, y});
     parent->addChild(nameLbl, 2);
 
     auto* valLbl = CCLabelBMFont::create("", "chatFont.fnt");
     valLbl->setAnchorPoint({1.0f, 0.5f});
     valLbl->setColor(kTextPrimary);
-    valLbl->setScale(0.54f);
+    valLbl->setScale(0.52f);
     valLbl->setPosition({kValueRightX, y});
     parent->addChild(valLbl, 2);
 
@@ -576,9 +613,12 @@ void SettingsPopup::addSliderRow(
         maxVal,
         step,
         static_cast<float>(Mod::get()->getSettingValue<double>(settingKey)),
-        [keyCopy, valLbl, fmtCopy](float v) {
+        [this, keyCopy, valLbl, fmtCopy, marksCustom](float v) {
             if (auto* mod = Mod::get()) {
                 mod->setSettingValue<double>(keyCopy, static_cast<double>(v));
+            }
+            if (marksCustom) {
+                markPresetCustomIfNeeded();
             }
             AudioEngine::get().syncParamsFromSettings();
             if (valLbl && fmtCopy) {
@@ -598,22 +638,24 @@ void SettingsPopup::addSliderRow(
 }
 
 void SettingsPopup::addToggleRow(
-    CCNode* parent,
+    size_t tabIdx,
     float y,
     char const* label,
-    char const* settingKey
+    char const* settingKey,
+    bool marksCustom
 ) {
+    auto* parent = m_tabContainers[tabIdx];
     auto* nameLbl = CCLabelBMFont::create(label, "chatFont.fnt");
     nameLbl->setAnchorPoint({0.0f, 0.5f});
     nameLbl->setColor(kTextSecondary);
-    nameLbl->limitLabelWidth(160.0f, 0.55f, 0.36f);
+    nameLbl->limitLabelWidth(160.0f, 0.53f, 0.34f);
     nameLbl->setPosition({kRowLabelX, y});
     parent->addChild(nameLbl, 2);
 
     auto* stateLbl = CCLabelBMFont::create("ON", "chatFont.fnt");
     stateLbl->setAnchorPoint({1.0f, 0.5f});
     stateLbl->setColor(kTextPrimary);
-    stateLbl->setScale(0.48f);
+    stateLbl->setScale(0.47f);
     stateLbl->setPosition({kValueRightX - 38.0f, y});
     parent->addChild(stateLbl, 2);
 
@@ -641,11 +683,14 @@ void SettingsPopup::addToggleRow(
 
     auto* toggleBtn = CCMenuItemExt::createSpriteExtra(
         visual,
-        [this, keyCopy, idx](auto*) {
+        [this, keyCopy, idx, marksCustom](auto*) {
             auto* mod = Mod::get();
             if (!mod) return;
             bool next = !mod->getSettingValue<bool>(keyCopy);
             mod->setSettingValue<bool>(keyCopy, next);
+            if (marksCustom) {
+                markPresetCustomIfNeeded();
+            }
             AudioEngine::get().syncParamsFromSettings();
             if (idx < m_toggles.size()) {
                 updateToggleVisual(m_toggles[idx], next);
@@ -653,14 +698,7 @@ void SettingsPopup::addToggleRow(
         }
     );
     toggleBtn->setPosition({kValueRightX - tw * 0.5f, y});
-
-    // Attach to the owning tab's menu so hidden tabs never catch touches.
-    for (size_t t = 0; t < 3; ++t) {
-        if (m_tabContainers[t] == parent && m_contentMenus[t]) {
-            m_contentMenus[t]->addChild(toggleBtn);
-            break;
-        }
-    }
+    m_contentMenus[tabIdx]->addChild(toggleBtn);
 
     m_toggles.push_back(ToggleBinding{
         .key = std::move(keyCopy),
@@ -689,20 +727,12 @@ void SettingsPopup::updateToggleVisual(ToggleBinding const& binding, bool on) {
 
 void SettingsPopup::switchTab(Tab tab) {
     m_activeTab = tab;
-    for (size_t i = 0; i < 3; ++i) {
+    for (size_t i = 0; i < kTabCount; ++i) {
         bool active = (static_cast<size_t>(tab) == i);
-        if (m_tabContainers[i]) {
-            m_tabContainers[i]->setVisible(active);
-        }
-        if (m_contentMenus[i]) {
-            m_contentMenus[i]->setEnabled(active);
-        }
-        if (m_tabLabels[i]) {
-            m_tabLabels[i]->setColor(active ? kTextPrimary : kTextMuted);
-        }
-        if (m_tabUnderlines[i]) {
-            m_tabUnderlines[i]->setVisible(active);
-        }
+        if (m_tabContainers[i]) m_tabContainers[i]->setVisible(active);
+        if (m_contentMenus[i]) m_contentMenus[i]->setEnabled(active);
+        if (m_tabLabels[i]) m_tabLabels[i]->setColor(active ? kTextPrimary : kTextMuted);
+        if (m_tabUnderlines[i]) m_tabUnderlines[i]->setVisible(active);
     }
 }
 
@@ -712,17 +742,14 @@ void SettingsPopup::refreshAllControlsFromSettings() {
 
     for (auto const& s : m_sliders) {
         float val = static_cast<float>(mod->getSettingValue<double>(s.key));
-        if (s.slider) {
-            s.slider->setValue(val, false);
-        }
-        if (s.valueLabel && s.format) {
-            s.valueLabel->setString(s.format(val).c_str());
-        }
+        if (s.slider) s.slider->setValue(val, false);
+        if (s.valueLabel && s.format) s.valueLabel->setString(s.format(val).c_str());
     }
-
     for (auto const& t : m_toggles) {
         updateToggleVisual(t, mod->getSettingValue<bool>(t.key));
     }
+    refreshPresetSelectorLabel();
+    refreshPackSelectorLabel();
 }
 
 void SettingsPopup::refreshStatusText() {
@@ -736,10 +763,15 @@ void SettingsPopup::refreshStatusText() {
     if (stats.clicksFailed + stats.releasesFailed > 0) {
         status += fmt::format(" | {} skipped", stats.clicksFailed + stats.releasesFailed);
     }
-    if (m_statusLabel) {
-        m_statusLabel->setString(status.c_str());
-    }
-    refreshPackSelectorLabel();
+    if (m_statusLabel) m_statusLabel->setString(status.c_str());
+}
+
+void SettingsPopup::refreshPresetSelectorLabel() {
+    if (!m_activePresetLabel) return;
+    auto* mod = Mod::get();
+    std::string name = mod ? mod->getSettingValue<std::string>("realism-preset") : "Natural Desk (Background)";
+    m_activePresetLabel->setString(name.c_str());
+    m_activePresetLabel->limitLabelWidth(174.0f, 0.48f, 0.30f);
 }
 
 void SettingsPopup::refreshPackSelectorLabel() {
@@ -747,7 +779,29 @@ void SettingsPopup::refreshPackSelectorLabel() {
     auto const* active = AudioEngine::get().packManager().activePack();
     std::string label = active ? active->name : "None";
     m_activePackLabel->setString(label.c_str());
-    m_activePackLabel->limitLabelWidth(178.0f, 0.50f, 0.32f);
+    m_activePackLabel->limitLabelWidth(174.0f, 0.48f, 0.30f);
+}
+
+void SettingsPopup::onSwitchPreset(int delta) {
+    auto* mod = Mod::get();
+    if (!mod) return;
+
+    RealismPreset curPreset = AudioEngine::presetFromString(
+        mod->getSettingValue<std::string>("realism-preset")
+    );
+    int cur = static_cast<int>(curPreset);
+    int n = static_cast<int>(kPresetOrder.size());
+    RealismPreset next = kPresetOrder[((cur + delta) % n + n) % n];
+
+    AudioEngine::applyPresetToModSettings(next);
+    AudioEngine::get().syncParamsFromSettings();
+    refreshAllControlsFromSettings();
+
+    Notification::create(
+        fmt::format("Preset: {}", AudioEngine::presetToString(next)),
+        NotificationIcon::Info,
+        1.6f
+    )->show();
 }
 
 void SettingsPopup::onSwitchPack(int delta) {
@@ -769,6 +823,7 @@ void SettingsPopup::onSwitchPack(int delta) {
 
     auto stats = AudioEngine::get().reloadPack();
     refreshStatusText();
+    refreshPackSelectorLabel();
     Notification::create(
         fmt::format("{}: {} clicks, {} releases", packs[next].name, stats.clicksLoaded, stats.releasesLoaded),
         NotificationIcon::Info,
@@ -779,6 +834,7 @@ void SettingsPopup::onSwitchPack(int delta) {
 void SettingsPopup::onReloadPack(CCObject*) {
     auto stats = AudioEngine::get().reloadPack();
     refreshStatusText();
+    refreshPackSelectorLabel();
 
     std::string msg = fmt::format(
         "Loaded {} clicks, {} releases",
@@ -802,7 +858,7 @@ void SettingsPopup::onAutoTunePack(CCObject*) {
 void SettingsPopup::onTestClick(CCObject*) {
     if (!AudioEngine::get().playTestClick()) {
         Notification::create(
-            "No click samples loaded in clicks/",
+            "No click samples loaded in active pack",
             NotificationIcon::Warning,
             2.2f
         )->show();
@@ -818,7 +874,6 @@ CCNode* createMinimalPauseIcon() {
 
     addBorderBox(container, s, s, kSurfaceElevated, kBorderSubtle);
 
-    // Minimalist 4-bar waveform glyph representing click transient + tail.
     auto* draw = CCDrawNode::create();
     ccColor4F col = {226.0f / 255.0f, 226.0f / 255.0f, 230.0f / 255.0f, 1.0f};
     constexpr float baseY = 13.0f;

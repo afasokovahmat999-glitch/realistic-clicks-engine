@@ -6,9 +6,9 @@
 	},
 	"id": "realistic.clicks-engine",
 	"name": "Realistic Clicks Engine",
-	"version": "v1.0.0",
+	"version": "v1.1.0",
 	"developer": "Realistic Clicks",
-	"description": "Zero-truncation click audio executor with natural humanization, Shuffle Bag anti-repeat, external-mic DSP, and Auto-Tune Pack analysis.",
+	"description": "Studio-grade psychoacoustic click engine with a 7-stage dedicated FMOD DSP chain, Glue Compressor, Background Depth macro, presets, multi-pack folders, and lock-free humanization.",
 	"tags": [
 		"utility",
 		"gameplay",
@@ -29,15 +29,34 @@
 	"settings": {
 		"ui-section": {
 			"type": "title",
-			"name": "Interface"
+			"name": "Engine & Presets"
 		},
 		"open-studio": {
 			"type": "button",
 			"name": "Engine Control Panel",
-			"description": "Open the matte-graphite settings popup with Reload Pack, Auto-Tune Pack, and Test Click controls.",
+			"description": "Open the matte-graphite control panel (Presets, Depth & EQ, Room & Glue, Humanize).",
 			"buttons": {
 				"open": "Open"
 			}
+		},
+		"enabled": {
+			"type": "bool",
+			"name": "Enabled",
+			"description": "Enable realistic custom click and release playback on PlayLayer inputs.",
+			"default": true
+		},
+		"realism-preset": {
+			"type": "string",
+			"name": "Realism Preset",
+			"description": "Acoustic profile for RealisticClickBus. Editing individual DSP sliders switches to Custom.",
+			"default": "Natural Desk (Background)",
+			"one-of": [
+				"Natural Desk (Background)",
+				"Far Background (Muffled Video)",
+				"Close Studio Mic",
+				"Quiet Laptop / Night Room",
+				"Custom"
+			]
 		},
 		"active-pack": {
 			"type": "string",
@@ -45,27 +64,11 @@
 			"description": "Folder name inside packs/ (or __legacy__ for root clicks/ & releases/).",
 			"default": "arshadow-default"
 		},
-		"enabled": {
-			"type": "bool",
-			"name": "Enable Custom Clicks",
-			"description": "Play preloaded click and release samples on real PlayLayer inputs.",
-			"default": true
-		},
-		"releases-enabled": {
-			"type": "bool",
-			"name": "Enable Release Sounds",
-			"description": "Play samples from the releases/ folder when a button is released.",
-			"default": true
-		},
-		"volume-section": {
-			"type": "title",
-			"name": "Volume & Effort"
-		},
 		"base-volume": {
 			"type": "float",
-			"name": "Base Volume",
-			"description": "Master linear gain multiplier (0.0 to 2.0). Values above 1.0 boost quiet packs safely through the limiter.",
-			"default": 1.2,
+			"name": "Master Click Volume",
+			"description": "Linear gain multiplier (0.0 to 2.0). Safety limiter prevents clipping above -0.8 dB.",
+			"default": 1.1,
 			"min": 0.0,
 			"max": 2.0,
 			"control": {
@@ -75,105 +78,69 @@
 				"arrows": false
 			}
 		},
-		"release-volume-ratio": {
-			"type": "float",
-			"name": "Release Balance",
-			"description": "Relative gain of release samples compared to press clicks.",
-			"default": 0.78,
-			"min": 0.2,
-			"max": 1.2,
-			"control": {
-				"slider": true,
-				"slider-step": 0.02,
-				"input": true,
-				"arrows": false
-			}
-		},
-		"volume-variance": {
-			"type": "float",
-			"name": "Volume Variance (%)",
-			"description": "Asymmetric hit-effort variance biased toward firm hits (75% strong, 25% softer).",
-			"default": 16.0,
-			"min": 0.0,
-			"max": 40.0,
-			"control": {
-				"slider": true,
-				"slider-step": 0.5,
-				"input": true,
-				"arrows": false
-			}
-		},
-		"dynamics-section": {
-			"type": "title",
-			"name": "Humanization & Speed Dynamics"
-		},
-		"spam-dynamics": {
+		"releases-enabled": {
 			"type": "bool",
-			"name": "Spam Velocity & Accent",
-			"description": "Lightly soften and brighten rapid spam (dt < 85 ms) and add a subtle accent after pauses (dt > 280 ms).",
+			"name": "Enable Release Sounds",
+			"description": "Play release samples from the active pack on button release.",
 			"default": true
 		},
-		"spam-volume-drop": {
+		"tuck-with-music": {
+			"type": "bool",
+			"name": "Tuck With Music Volume",
+			"description": "Non-invasively reads GD music volume so clicks remain tucked behind the music.",
+			"default": true
+		},
+		"depth-eq-section": {
+			"type": "title",
+			"name": "Background Depth & Spectral Shaping"
+		},
+		"background-depth": {
 			"type": "float",
-			"name": "Spam Volume Drop (%)",
-			"description": "Maximum level reduction applied during fast spam (dt < 85 ms).",
-			"default": 10.0,
+			"name": "Background Depth / Mic Distance (%)",
+			"description": "Master macro blending LPF roll-off, room wet/pre-delay, distance attenuation, and glue depth.",
+			"default": 38.0,
 			"min": 0.0,
-			"max": 20.0,
+			"max": 100.0,
 			"control": {
 				"slider": true,
-				"slider-step": 0.5,
+				"slider-step": 1.0,
 				"input": true,
 				"arrows": false
 			}
 		},
-		"spam-pitch-shift": {
+		"lowpass-hz": {
 			"type": "float",
-			"name": "Spam Pitch Lift (%)",
-			"description": "Upward pitch drift applied during fast spam (dt < 85 ms).",
-			"default": 2.0,
-			"min": 0.0,
-			"max": 5.0,
+			"name": "Muffle / Low-Pass Cutoff (Hz)",
+			"description": "Rolls off crisp high frequencies so clicks sit behind the music.",
+			"default": 5400.0,
+			"min": 1800.0,
+			"max": 22000.0,
 			"control": {
 				"slider": true,
-				"slider-step": 0.1,
+				"slider-step": 100.0,
 				"input": true,
 				"arrows": false
 			}
 		},
-		"accent-boost": {
+		"highpass-hz": {
 			"type": "float",
-			"name": "Single-Hit Accent (%)",
-			"description": "Subtle volume emphasis on isolated clicks after a pause (dt > 280 ms).",
-			"default": 6.0,
-			"min": 0.0,
-			"max": 15.0,
+			"name": "Low-Cut / High-Pass Cutoff (Hz)",
+			"description": "Removes sub-bass rumble that clashes with kick drums and basslines.",
+			"default": 90.0,
+			"min": 20.0,
+			"max": 220.0,
 			"control": {
 				"slider": true,
-				"slider-step": 0.5,
+				"slider-step": 2.0,
 				"input": true,
 				"arrows": false
 			}
 		},
-		"pitch-variance": {
+		"desk-body-db": {
 			"type": "float",
-			"name": "Pitch Variance (+/- %)",
-			"description": "Symmetric pitch randomization range per click and release.",
-			"default": 5.0,
-			"min": 0.0,
-			"max": 12.0,
-			"control": {
-				"slider": true,
-				"slider-step": 0.25,
-				"input": true,
-				"arrows": false
-			}
-		},
-		"micro-timing-ms": {
-			"type": "float",
-			"name": "Micro-Timing Jitter (ms)",
-			"description": "Optional start delay jitter via FMOD setDelay (never truncates samples).",
-			"default": 1.5,
+			"name": "Desk Body Boost (dB)",
+			"description": "Subtle warm wooden-desk / housing resonance bell around 225 Hz.",
+			"default": 1.6,
 			"min": 0.0,
 			"max": 4.0,
 			"control": {
@@ -183,29 +150,29 @@
 				"arrows": false
 			}
 		},
-		"micro-pan": {
+		"mid-scoop-db": {
 			"type": "float",
-			"name": "Micro-Pan Range",
-			"description": "Subtle stereo placement jitter (+/- value, max 0.08). Default 0.02 matches single-mic recordings.",
-			"default": 0.02,
-			"min": 0.0,
-			"max": 0.08,
+			"name": "Anti-Fatigue Mid Scoop (dB)",
+			"description": "Gentle dip around 3.15 kHz so clicks do not fight leads or vocals.",
+			"default": -2.4,
+			"min": -6.0,
+			"max": 0.0,
 			"control": {
 				"slider": true,
-				"slider-step": 0.005,
+				"slider-step": 0.1,
 				"input": true,
 				"arrows": false
 			}
 		},
-		"dsp-section": {
+		"room-glue-section": {
 			"type": "title",
-			"name": "External Mic DSP"
+			"name": "Room Acoustics, Warmth & Glue"
 		},
-		"mic-realism": {
+		"room-reverb-mix": {
 			"type": "float",
-			"name": "Mic Realism (%)",
-			"description": "Overall depth of the warm, external microphone DSP chain.",
-			"default": 70.0,
+			"name": "Room Reverb Mix (%)",
+			"description": "Subtle small bedroom / desk reflection mix (8-22% recommended).",
+			"default": 14.0,
 			"min": 0.0,
 			"max": 100.0,
 			"control": {
@@ -215,64 +182,76 @@
 				"arrows": false
 			}
 		},
-		"highpass-hz": {
+		"reverb-decay-s": {
 			"type": "float",
-			"name": "Highpass Cutoff (Hz)",
-			"description": "Removes digital sub-rumble below this frequency (default 85 Hz to keep warm desk thump).",
-			"default": 85.0,
-			"min": 20.0,
-			"max": 220.0,
+			"name": "Room Size / Decay (s)",
+			"description": "Tight bedroom decay time in seconds (0.18-0.42s recommended).",
+			"default": 0.28,
+			"min": 0.15,
+			"max": 0.6,
 			"control": {
 				"slider": true,
-				"slider-step": 5.0,
+				"slider-step": 0.01,
 				"input": true,
 				"arrows": false
 			}
-		},
-		"lowpass-hz": {
-			"type": "float",
-			"name": "Lowpass Cutoff (Hz)",
-			"description": "Rolls off harsh digital top-end grit like an external microphone (default 10800 Hz).",
-			"default": 10800.0,
-			"min": 8000.0,
-			"max": 22000.0,
-			"control": {
-				"slider": true,
-				"slider-step": 100.0,
-				"input": true,
-				"arrows": false
-			}
-		},
-		"reverb-decay-ms": {
-			"type": "float",
-			"name": "Room Decay (ms)",
-			"description": "Short desk/room reverb decay time (250-380 ms recommended).",
-			"default": 340.0,
-			"min": 100.0,
-			"max": 600.0,
-			"control": {
-				"slider": true,
-				"slider-step": 10.0,
-				"input": true,
-				"arrows": false
-			}
-		},
-		"limiter-enabled": {
-			"type": "bool",
-			"name": "Peak Limiter",
-			"description": "Protects output from clipping when boosting volume above 100%.",
-			"default": true
 		},
 		"glue-enabled": {
 			"type": "bool",
-			"name": "Glue Music + Clicks",
-			"description": "Routes GD music and clicks through a shared master compressor, subtle room, and limiter so both feel recorded by one microphone.",
+			"name": "Glue Compressor Enabled",
+			"description": "Fuses clicks, releases, and room reverb into one cohesive microphone track.",
 			"default": true
 		},
 		"glue-amount": {
 			"type": "float",
-			"name": "Master Glue Strength (%)",
-			"description": "Blend amount for the shared music + clicks microphone glue bus.",
+			"name": "Glue Amount / Strength (%)",
+			"description": "Controls compressor threshold, ratio, and attack/release cohesion.",
+			"default": 55.0,
+			"min": 0.0,
+			"max": 100.0,
+			"control": {
+				"slider": true,
+				"slider-step": 1.0,
+				"input": true,
+				"arrows": false
+			}
+		},
+		"mic-warmth": {
+			"type": "float",
+			"name": "Mic Warmth / Soft Saturation (%)",
+			"description": "Subtle preamp/ADC soft-clip warmth (mapped safely to 0-12% FMOD distortion).",
+			"default": 25.0,
+			"min": 0.0,
+			"max": 100.0,
+			"control": {
+				"slider": true,
+				"slider-step": 1.0,
+				"input": true,
+				"arrows": false
+			}
+		},
+		"stereo-mic-offset": {
+			"type": "float",
+			"name": "Stereo Mic Offset",
+			"description": "Static off-axis microphone pan position (-1.0 left to +1.0 right).",
+			"default": 0.04,
+			"min": -1.0,
+			"max": 1.0,
+			"control": {
+				"slider": true,
+				"slider-step": 0.02,
+				"input": true,
+				"arrows": false
+			}
+		},
+		"humanize-section": {
+			"type": "title",
+			"name": "Human Performance Engine"
+		},
+		"humanization": {
+			"type": "float",
+			"name": "Humanization (%)",
+			"description": "Per-click micro-pitch, micro-gain, and micro-pan drift variation.",
 			"default": 65.0,
 			"min": 0.0,
 			"max": 100.0,
@@ -282,6 +261,72 @@
 				"input": true,
 				"arrows": false
 			}
+		},
+		"cps-scaling-enabled": {
+			"type": "bool",
+			"name": "CPS Dynamic Scaling",
+			"description": "Smoothly softens clicks and releases during rapid 8-25+ CPS wave/spam.",
+			"default": true
+		},
+		"cps-scaling-strength": {
+			"type": "float",
+			"name": "CPS Scaling Strength (%)",
+			"description": "Strength of automatic high-CPS dynamic attenuation.",
+			"default": 65.0,
+			"min": 0.0,
+			"max": 100.0,
+			"control": {
+				"slider": true,
+				"slider-step": 1.0,
+				"input": true,
+				"arrows": false
+			}
+		},
+		"release-volume-ratio": {
+			"type": "float",
+			"name": "Release Volume Multiplier",
+			"description": "Relative loudness of release samples compared to presses.",
+			"default": 0.72,
+			"min": 0.0,
+			"max": 1.5,
+			"control": {
+				"slider": true,
+				"slider-step": 0.02,
+				"input": true,
+				"arrows": false
+			}
+		},
+		"hold-aware-release": {
+			"type": "bool",
+			"name": "Hold-Aware Release",
+			"description": "Adjusts release softness/rebound based on button hold duration (<45ms / >250ms).",
+			"default": true
+		},
+		"micro-timing-ms": {
+			"type": "float",
+			"name": "Micro-Timing Jitter (ms)",
+			"description": "Optional start delay jitter for replays/videos (default 0 ms = zero live lag).",
+			"default": 0.0,
+			"min": 0.0,
+			"max": 3.0,
+			"control": {
+				"slider": true,
+				"slider-step": 0.1,
+				"input": true,
+				"arrows": false
+			}
+		},
+		"dual-pan-separation": {
+			"type": "bool",
+			"name": "Dual P1/P2 Pan Separation",
+			"description": "Applies subtle L/R separation between Player 1 and Player 2 in dual mode.",
+			"default": true
+		},
+		"debug-acoustic-log": {
+			"type": "bool",
+			"name": "Debug Acoustic Log",
+			"description": "Log effective DSP parameters and per-click CPS/hold telemetry to Geode console.",
+			"default": false
 		}
 	}
 }

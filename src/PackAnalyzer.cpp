@@ -41,10 +41,8 @@ size_t bytesPerSampleForFormat(FMOD_SOUND_FORMAT fmt) {
 
 float decodeSampleNormalized(uint8_t const* ptr, FMOD_SOUND_FORMAT fmt) {
     switch (fmt) {
-        case FMOD_SOUND_FORMAT_PCM8: {
-            // FMOD PCM8 is unsigned 0..255 centered at 128.
+        case FMOD_SOUND_FORMAT_PCM8:
             return (static_cast<float>(ptr[0]) - 128.0f) / 128.0f;
-        }
         case FMOD_SOUND_FORMAT_PCM16: {
             int16_t v = 0;
             std::memcpy(&v, ptr, sizeof(v));
@@ -74,9 +72,7 @@ float decodeSampleNormalized(uint8_t const* ptr, FMOD_SOUND_FORMAT fmt) {
 
 SampleMetrics analyzeSoundPcm(LoadedSample const& sample) {
     SampleMetrics out;
-    if (!sample.sound) {
-        return out;
-    }
+    if (!sample.sound) return out;
 
     FMOD_SOUND_TYPE soundType = FMOD_SOUND_TYPE_UNKNOWN;
     FMOD_SOUND_FORMAT fmt = FMOD_SOUND_FORMAT_NONE;
@@ -87,9 +83,7 @@ SampleMetrics analyzeSoundPcm(LoadedSample const& sample) {
     }
 
     size_t bps = bytesPerSampleForFormat(fmt);
-    if (bps == 0) {
-        return out;
-    }
+    if (bps == 0) return out;
 
     unsigned int totalBytes = 0;
     if (sample.sound->getLength(&totalBytes, FMOD_TIMEUNIT_PCMBYTES) != FMOD_OK || totalBytes == 0) {
@@ -98,10 +92,6 @@ SampleMetrics analyzeSoundPcm(LoadedSample const& sample) {
 
     float sampleRate = sample.defaultFreq > 1000.0f ? sample.defaultFreq : 48000.0f;
     size_t frameSize = bps * static_cast<size_t>(channels);
-    if (frameSize == 0) {
-        return out;
-    }
-
     unsigned int maxBytes = static_cast<unsigned int>(
         std::min<uint64_t>(
             totalBytes,
@@ -109,9 +99,7 @@ SampleMetrics analyzeSoundPcm(LoadedSample const& sample) {
         )
     );
     maxBytes = (maxBytes / static_cast<unsigned int>(frameSize)) * static_cast<unsigned int>(frameSize);
-    if (maxBytes == 0) {
-        return out;
-    }
+    if (maxBytes == 0) return out;
 
     void* ptr1 = nullptr;
     void* ptr2 = nullptr;
@@ -143,10 +131,8 @@ SampleMetrics analyzeSoundPcm(LoadedSample const& sample) {
             }
             float mono = monoSum / static_cast<float>(channels);
             sumSq += static_cast<double>(mono) * static_cast<double>(mono);
-            if (hasPrev) {
-                if ((prevMono >= 0.0f && mono < 0.0f) || (prevMono < 0.0f && mono >= 0.0f)) {
-                    ++zeroCrossings;
-                }
+            if (hasPrev && ((prevMono >= 0.0f && mono < 0.0f) || (prevMono < 0.0f && mono >= 0.0f))) {
+                ++zeroCrossings;
             }
             prevMono = mono;
             hasPrev = true;
@@ -156,12 +142,9 @@ SampleMetrics analyzeSoundPcm(LoadedSample const& sample) {
 
     processChunk(ptr1, len1);
     processChunk(ptr2, len2);
-
     sample.sound->unlock(ptr1, ptr2, len1, len2);
 
-    if (frameCount == 0) {
-        return out;
-    }
+    if (frameCount == 0) return out;
 
     double durationSec = static_cast<double>(frameCount) / static_cast<double>(sampleRate);
     out.valid = true;
@@ -174,8 +157,7 @@ SampleMetrics analyzeSoundPcm(LoadedSample const& sample) {
 }
 
 float roundToStep(float value, float step) {
-    if (step <= 0.0f) return value;
-    return std::round(value / step) * step;
+    return step > 0.0f ? std::round(value / step) * step : value;
 }
 
 } // namespace
@@ -186,11 +168,11 @@ std::string PackAnalysisReport::toAlertText() const {
         "Invalid / skipped: {} load errors, {} unreadable\n\n"
         "Measured: Peak {:.2f} | RMS {:.3f} | ZCR {:.0f} Hz\n"
         "Profile: {} / {} / {}\n\n"
-        "Applied settings:\n"
-        "- Base Volume: {:.2f}x (Limiter: {})\n"
-        "- Pitch Var: +/-{:.1f}% | Volume Var: {:.0f}%\n"
+        "Applied settings (Preset: Custom):\n"
+        "- Master Volume: {:.2f}x (Glue: {})\n"
+        "- Humanization: {:.0f}%\n"
         "- Lowpass: {:.0f} Hz | Highpass: {:.0f} Hz\n"
-        "- Mic Realism: {:.0f}%",
+        "- Room Reverb Mix: {:.0f}%",
         clicksAnalyzed,
         releasesAnalyzed,
         failedOnLoad,
@@ -202,12 +184,11 @@ std::string PackAnalysisReport::toAlertText() const {
         brightnessLabel,
         sizeLabel,
         appliedBaseVolume,
-        appliedLimiterEnabled ? "ON" : "OFF",
-        appliedPitchVariancePct,
-        appliedVolumeVariancePct,
+        appliedGlueEnabled ? "ON" : "OFF",
+        appliedHumanizationPct,
         appliedLowpassHz,
         appliedHighpassHz,
-        appliedMicRealismPct
+        appliedRoomMixPct
     );
 }
 
@@ -236,9 +217,7 @@ PackAnalysisReport PackAnalyzer::analyzeAndApply() {
             }
             ++outCount;
             ++validTotal;
-            if (m.peak > report.globalPeak) {
-                report.globalPeak = m.peak;
-            }
+            if (m.peak > report.globalPeak) report.globalPeak = m.peak;
             rmsSum += m.rms;
             zcrSum += m.zcrHz;
         }
@@ -257,83 +236,77 @@ PackAnalysisReport PackAnalyzer::analyzeAndApply() {
     report.meanRms = static_cast<float>(rmsSum / static_cast<double>(validTotal));
     report.meanZcrHz = static_cast<float>(zcrSum / static_cast<double>(validTotal));
 
-    // 1. Loudness (Peak & RMS) -> baseVolume and limiter protection.
+    // 1. Loudness -> Master volume (safety limiter always active at -0.8 dB).
     if (report.globalPeak < 0.45f) {
-        float targetGain = 0.78f / std::max(report.globalPeak, 0.25f);
+        float targetGain = 0.80f / std::max(report.globalPeak, 0.25f);
         report.appliedBaseVolume = roundToStep(std::clamp(targetGain, 1.30f, 1.80f), 0.02f);
-        report.appliedLimiterEnabled = true;
         report.loudnessLabel = "Quiet";
     } else if (report.globalPeak > 0.90f) {
         float t = std::clamp((report.globalPeak - 0.90f) / 0.10f, 0.0f, 1.0f);
-        report.appliedBaseVolume = roundToStep(1.00f - 0.15f * t, 0.02f);
-        report.appliedLimiterEnabled = true;
+        report.appliedBaseVolume = roundToStep(1.05f - 0.15f * t, 0.02f);
         report.loudnessLabel = "Loud";
     } else {
-        float targetGain = 0.78f / std::max(report.globalPeak, 0.45f);
-        report.appliedBaseVolume = roundToStep(std::clamp(targetGain, 0.95f, 1.15f), 0.02f);
-        report.appliedLimiterEnabled = true;
+        float targetGain = 0.82f / std::max(report.globalPeak, 0.45f);
+        report.appliedBaseVolume = roundToStep(std::clamp(targetGain, 0.95f, 1.20f), 0.02f);
         report.loudnessLabel = "Balanced";
     }
+    report.appliedGlueEnabled = true;
 
-    // 2. Pack size -> anti-fatigue humanization variance.
+    // 2. Pack size -> humanization depth.
     size_t clickCount = pm.clicks().size();
     if (clickCount < 15) {
-        report.appliedPitchVariancePct = 7.0f;
-        report.appliedVolumeVariancePct = 22.0f;
+        report.appliedHumanizationPct = 85.0f;
         report.sizeLabel = "Small (<15)";
     } else if (clickCount < 50) {
-        report.appliedPitchVariancePct = 5.0f;
-        report.appliedVolumeVariancePct = 17.0f;
+        report.appliedHumanizationPct = 65.0f;
         report.sizeLabel = "Medium";
     } else {
-        report.appliedPitchVariancePct = 3.5f;
-        report.appliedVolumeVariancePct = 14.0f;
+        report.appliedHumanizationPct = 45.0f;
         report.sizeLabel = "Large (50+)";
     }
 
-    // 3. Brightness (Zero-Crossing Rate proxy) -> open, non-muddy filter tuning.
+    // 3. Brightness (ZCR) -> natural behind-the-music LPF/HPF/room.
     if (report.meanZcrHz > 3200.0f) {
         float harshT = std::clamp((report.meanZcrHz - 3200.0f) / 2800.0f, 0.0f, 1.0f);
-        report.appliedLowpassHz = roundToStep(11500.0f - 700.0f * harshT, 100.0f);
-        report.appliedLowpassHz = std::max(10500.0f, report.appliedLowpassHz);
-        report.appliedHighpassHz = 95.0f;
-        report.appliedMicRealismPct = roundToStep(55.0f + 10.0f * harshT, 1.0f);
+        report.appliedLowpassHz = roundToStep(4600.0f - 1000.0f * harshT, 100.0f);
+        report.appliedHighpassHz = 90.0f;
+        report.appliedRoomMixPct = roundToStep(16.0f + 5.0f * harshT, 1.0f);
         report.brightnessLabel = "Bright/Sharp";
     } else if (report.meanZcrHz < 1400.0f) {
         float darkT = std::clamp((1400.0f - report.meanZcrHz) / 900.0f, 0.0f, 1.0f);
-        report.appliedLowpassHz = roundToStep(15500.0f + 2200.0f * darkT, 100.0f);
-        report.appliedHighpassHz = roundToStep(130.0f + 15.0f * darkT, 5.0f);
-        report.appliedMicRealismPct = roundToStep(35.0f - 5.0f * darkT, 1.0f);
-        report.brightnessLabel = "Dark/Soft";
+        report.appliedLowpassHz = roundToStep(6200.0f + 1600.0f * darkT, 100.0f);
+        report.appliedHighpassHz = roundToStep(95.0f + 20.0f * darkT, 5.0f);
+        report.appliedRoomMixPct = roundToStep(12.0f - 3.0f * darkT, 1.0f);
+        report.brightnessLabel = "Dark/Warm";
     } else {
-        report.appliedLowpassHz = 14200.0f;
-        report.appliedHighpassHz = 95.0f;
-        report.appliedMicRealismPct = 45.0f;
+        report.appliedLowpassHz = 5400.0f;
+        report.appliedHighpassHz = 90.0f;
+        report.appliedRoomMixPct = 14.0f;
         report.brightnessLabel = "Natural";
     }
 
     if (auto* mod = Mod::get()) {
+        mod->setSettingValue<std::string>("realism-preset", "Custom");
         mod->setSettingValue<double>("base-volume", static_cast<double>(report.appliedBaseVolume));
-        mod->setSettingValue<bool>("limiter-enabled", report.appliedLimiterEnabled);
-        mod->setSettingValue<double>("pitch-variance", static_cast<double>(report.appliedPitchVariancePct));
-        mod->setSettingValue<double>("volume-variance", static_cast<double>(report.appliedVolumeVariancePct));
+        mod->setSettingValue<double>("humanization", static_cast<double>(report.appliedHumanizationPct));
         mod->setSettingValue<double>("lowpass-hz", static_cast<double>(report.appliedLowpassHz));
         mod->setSettingValue<double>("highpass-hz", static_cast<double>(report.appliedHighpassHz));
-        mod->setSettingValue<double>("mic-realism", static_cast<double>(report.appliedMicRealismPct));
+        mod->setSettingValue<double>("room-reverb-mix", static_cast<double>(report.appliedRoomMixPct));
+        mod->setSettingValue<bool>("glue-enabled", report.appliedGlueEnabled);
     }
 
     engine.syncParamsFromSettings();
 
     log::info(
-        "Auto-Tune Pack complete: {} clicks, {} releases, peak={:.3f}, rms={:.4f}, zcr={:.0f}Hz -> vol={:.2f}x, lp={:.0f}Hz, hp={:.0f}Hz",
+        "Auto-Tune Pack: {} clicks, {} releases, peak={:.3f}, zcr={:.0f}Hz -> vol={:.2f}x, LP={:.0f}Hz, HP={:.0f}Hz, rev={:.0f}%",
         report.clicksAnalyzed,
         report.releasesAnalyzed,
         report.globalPeak,
-        report.meanRms,
         report.meanZcrHz,
         report.appliedBaseVolume,
         report.appliedLowpassHz,
-        report.appliedHighpassHz
+        report.appliedHighpassHz,
+        report.appliedRoomMixPct
     );
 
     return report;
